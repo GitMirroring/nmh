@@ -1,6 +1,6 @@
 NAME="nmh"
 VERSION=1.7
-RELEASE=1
+RELEASE=2
 
 CATEGORY="Mail"
 SUMMARY="A capable mail handling system with a command line interface"
@@ -17,4 +17,3 @@ more and emacs, respectively."
 
 HOMEPAGE="http://savannah.nongnu.org/projects/${PN}"
 SRC_URI="http://download.savannah.nongnu.org/releases/${PN}/${P}.tar.gz"
-CYGCONF_ARGS="--sysconfdir=${prefix}/etc/${PN}"
