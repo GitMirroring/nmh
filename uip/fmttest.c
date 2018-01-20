@@ -189,10 +189,10 @@ main (int argc, char **argv)
 		    continue;
 
 		case TRACESW:
-		    trace++;
+		    trace = true;
 		    continue;
 		case NTRACESW:
-		    trace = 0;
+		    trace = false;
 		    continue;
 
 		case ADDRSW:
@@ -205,7 +205,7 @@ main (int argc, char **argv)
 		case MESSAGESW:
 		    mode = MESSAGE;
 		    defformat = FORMAT;
-		    dupaddrs = 0;
+		    dupaddrs = false;
 		    continue;
 		case DATESW:
 		    mode = DATE;
@@ -220,10 +220,10 @@ main (int argc, char **argv)
 		    continue;
 
 		case DUPADDRSW:
-		    dupaddrs++;
+		    dupaddrs = true;
 		    continue;
 		case NDUPADDRSW:
-		    dupaddrs = 0;
+		    dupaddrs = false;
 		    continue;
 
 		case CCMESW:
@@ -260,10 +260,10 @@ main (int argc, char **argv)
 		    continue;
 
 		case DUMPSW:
-		    dump++;
+		    dump = true;
 		    continue;
 		case NDUMPSW:
-		    dump = 0;
+		    dump = false;
 		    continue;
 
 	    }
@@ -339,11 +339,11 @@ main (int argc, char **argv)
      * callback, do that now.  Also, prime ismymbox if we use it.
      */
 
-    if (dupaddrs == 0 || trace) {
+    if (!dupaddrs || trace) {
     	memset(&cb, 0, sizeof(cb));
 	cbp = &cb;
 
-	if (dupaddrs == 0) {
+	if (!dupaddrs) {
 	    cb.formataddr = test_formataddr;
 	    cb.concataddr = test_concataddr;
 	    if (!ccme)
