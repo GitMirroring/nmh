@@ -390,6 +390,7 @@ noinst_HEADERS = \
     sbr/geteditor.h \
     sbr/getfolder.h \
     sbr/getpass.h \
+    sbr/hash.h \
     sbr/lock_file.h \
     sbr/m_atoi.h \
     sbr/m_backup.h \
@@ -1105,6 +1106,7 @@ sbr_libmh_a_SOURCES = \
     sbr/geteditor.c \
     sbr/getfolder.c \
     sbr/getpass.c \
+    sbr/hash.c \
     sbr/icalendar.l \
     sbr/icalparse.y \
     sbr/lock_file.c \
