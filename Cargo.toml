@@ -1,0 +1,2 @@
+[workspace]
+members = ["imap/folder-manager", "imap/mhimap"]

@@ -31,6 +31,7 @@ MHNSEARCHPROG = $(srcdir)/etc/mhn.find.sh
 ##
 TESTS_ENVIRONMENT = MH_OBJ_DIR="@abs_builddir@" \
 		    MH_VERSION="$(VERSION)" \
+		    MAKE=$(MAKE) \
 		    OAUTH_SUPPORT='@OAUTH_SUPPORT@' \
 		    CURL_USER_AGENT='@CURL_USER_AGENT@' \
 		    MH_TEST_DIR=`cd "@abs_builddir@" && pwd -P`/test/testdir \
@@ -53,6 +54,7 @@ TESTS = \
     test/burst/test-burst \
     test/burst/test-burst-mime \
     test/comp/test-comp-format \
+    test/comp/test-draft-fcc \
     test/dist/test-dist \
     test/folder/test-coverage \
     test/folder/test-create \
@@ -77,6 +79,25 @@ TESTS = \
     test/forw/test-forw-coverage \
     test/forw/test-forw-digest \
     test/forw/test-forw-format \
+    test/imap/test-astring \
+    test/imap/test-bad \
+    test/imap/test-bad-fetch-body \
+    test/imap/test-folder-with-manager \
+    test/imap/test-folder-without-manager \
+    test/imap/test-inc \
+    test/imap/test-inc-missing-msg \
+    test/imap/test-inc-missing-msg-case-2 \
+    test/imap/test-live \
+    test/imap/test-login \
+    test/imap/test-mark \
+    test/imap/test-message-specifications \
+    test/imap/test-quirks-gmail \
+    test/imap/test-rmm \
+    test/imap/test-scan \
+    test/imap/test-search \
+    test/imap/test-server-drops \
+    test/imap/test-uidvalidity \
+    test/imap/test-xoauth \
     test/inc/test-deb359167 \
     test/inc/test-eom-align \
     test/inc/test-inc-scanout \
@@ -86,6 +107,7 @@ TESTS = \
     test/install-mh/test-version-check \
     test/locking/test-datalocking \
     test/locking/test-spoollocking \
+    test/managed-folders/test-read-message \
     test/manpages/test-manpages \
     test/mhbuild/test-attach \
     test/mhbuild/test-cte \
@@ -166,15 +188,19 @@ TESTS = \
     test/whom/test-whom \
     test/cleanup ## The "cleanup" test should always be last.
 
+check_DATA = fake.pem
+
 check_SCRIPTS = test/common.sh
 
 check_PROGRAMS = \
     test/fakehttp \
+    test/fakeinetd \
     test/fakepop \
     test/fakesmtp \
     test/getcanon \
     test/getcwidth \
     test/getfullname \
+    test/managed-folders/protocol-tester \
     test/runpty \
     #
 
@@ -331,6 +357,9 @@ noinst_LIBRARIES = \
 ## them, but that might change in the future.
 ##
 noinst_HEADERS = \
+    h/folder.h \
+    h/folder_manager_protocol.h \
+    h/managed_folders.h \
     config/version.h \
     h/icalendar.h \
     h/mh.h \
@@ -989,6 +1018,9 @@ test_fakesmtp_LDADD = $(POSTLINK)
 test_fakehttp_SOURCES = test/fakehttp.c test/server.c
 test_fakehttp_LDADD = $(LDADD) $(POSTLINK)
 
+test_fakeinetd_SOURCES = test/fakeinetd.c
+test_fakeinetd_LDADD = # none
+
 test_getcwidth_SOURCES = test/getcwidth.c
 test_getcwidth_LDADD = $(POSTLINK)
 
@@ -1108,6 +1140,9 @@ sbr_libmh_a_SOURCES = \
     sbr/folder_addmsg.c \
     sbr/folder_delmsgs.c \
     sbr/folder_free.c \
+    sbr/folder_manager_client.c \
+    sbr/folder_manager_protocol.c \
+    sbr/folder_operations.c \
     sbr/folder_pack.c \
     sbr/folder_read.c \
     sbr/folder_realloc.c \
@@ -1133,6 +1168,7 @@ sbr_libmh_a_SOURCES = \
     sbr/m_rand.c \
     sbr/maildir_read_and_sort.c \
     sbr/makedir.c \
+    sbr/managed_folders.c \
     sbr/message_id.c \
     sbr/mf.c \
     sbr/mime_type.c \
@@ -1322,6 +1358,14 @@ gcov-clean: gcov-mostlyclean
 .PHONY: gcov gcov-rebuild gcov-run gcov-process gcov-report \
     gcov-mostlyclean gcov-clean
 
+# TODO rust coverage
+#  cargo +nightly install cargo-binutils grcov rustfilt
+#  RUSTFLAGS=-Zinstrument-coverage make CARGO_FLAGS=+nightly cargo
+#  make check
+#  TODO rename .llvmprof to .profdata so grcov will see it
+#  cargo +nightly profdata -- merge -sparse test/imap/*.llvmprof -o profdata
+#  cargo +nightly cov -- show target/debug/imap-folder-manager -instr-profile=profdata "-path-equivalence=,${top_srcdir}"
+#  grcov --branch --llvm -b target/debug -o ~/public_html/cov -t html -s ../.. test/imap/cov
 
 ##
 ## Rules to upload the distribution to savannah
@@ -1345,3 +1389,23 @@ upload: dist
 	@echo "Uploading to savannah"
 	scp -p $(DIST_ARCHIVES)* $(SAVANNAH_USERNAME)@dl.sv.nongnu.org:/releases/nmh
 .PHONY: upload
+
+# TODO autoconf check for cargo
+.PHONY: cargo cargo-doc
+cargo: $(abs_srcdir)/sbr/rust/build.rs
+	cd $(srcdir) && CARGO_TARGET_DIR=$(abs_builddir)/target cargo --offline $(CARGO_FLAGS) build
+cargo-doc: cargo
+	cd $(srcdir) && CARGO_TARGET_DIR=$(abs_builddir)/target cargo --offline $(CARGO_FLAGS) doc --no-deps
+
+# TODO default to release build with optional debug build
+# TODO install mhimap to bindir and imap-folder-manager to libexecdir
+# TODO proper build rules, including dependency on libmh.a
+target/debug/mhimap target/debug/imap-folder-manager: cargo
+
+# TODO proper out-of-tree build
+$(abs_srcdir)/sbr/rust/build.rs: $(abs_builddir)/sbr/rust/build.rs
+	[ $(abs_srcdir) = $(abs_builddir) ] || cp $(builddir)/sbr/rust/build.rs $(srcdir)/sbr/rust/build.rs
+
+# TODO autoconf check for openssl
+fake.pem:
+	yes '' | openssl req -new -x509 -nodes -out fake.pem -keyout fake.pem

@@ -1,0 +1,128 @@
+#!/bin/sh
+
+testname=${0#$srcdir/}
+
+if test -z "$MH_OBJ_DIR"; then
+    srcdir=`dirname "$0"`/../..
+    MH_OBJ_DIR=`cd "$srcdir" && pwd`; export MH_OBJ_DIR
+fi
+
+. "$MH_OBJ_DIR/test/common.sh"
+
+imap_skip_if_disabled
+
+setup_test_without_data Mail
+
+rm -rf "$MH_TEST_DIR/panda"
+
+imap_cleanup() {
+    #### Save exit status to use as status for this program.
+    status=$?
+    set +e
+
+    [ -n "$imapd_pid" ] && kill $imapd_pid
+    "$MH_OBJ_DIR/target/debug/mhimap" imap shutdown
+
+    if [ -z "$MH_TEST_NOCLEANUP" ]; then
+        rm -rf "$MH_TEST_DIR/panda"
+    fi
+
+    # TODO have cleanup allow additional cleanup registration?
+    #  Or just allow it to accept status as argument.
+    (exit $status)
+    cleanup
+}
+trap imap_cleanup 0
+
+covdir="$MH_OBJ_DIR/covdata/${MH_COVERAGE_PROFILE:-default}/$testname"
+install -d "$covdir"
+
+mkdir "$MH_TEST_DIR/panda"
+mkdir "$MH_TEST_DIR/panda/test"
+
+expected="$MH_TEST_DIR/$$.expected"
+actual="$MH_TEST_DIR/$$.actual"
+
+uidvalidity=1503585238
+cat > $MH_TEST_DIR/panda/test/fold <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+X-IMAPbase: $uidvalidity 1 testseq
+Status: RO
+X-Status: 
+X-Keywords:          
+X-UID: 1
+
+body
+
+EOF
+
+start_fakeinetd env "HOME=$MH_TEST_DIR/panda" "$PANDA_IMAPD"
+imapd_pid=$fakeinetd_pid
+
+cat >> "$MH" <<EOF
+Managed-Folders: imap
+imap-manager: $MH_OBJ_DIR/target/debug/imap-folder-manager
+imap-socket: $MH_TEST_DIR/Mail/imap.d/socket
+imap-db: $MH_TEST_DIR/Mail/imap.d
+imap-host: 127.0.0.1
+imap-port: $fakeinetd_port
+imap-tls: don't protect my data i know what i'm doing
+imap-auth: PREAUTH
+imap-mailbox-root: test/
+EOF
+if [ -n "$MH_TEST_IMAP_LOG_LEVEL" ]; then
+    echo "imap-log-level: $MH_TEST_IMAP_LOG_LEVEL" >> "$MH"
+    echo "imap-log-$MH_TEST_IMAP_LOG_LEVEL-to: $MH_TEST_DIR/Mail/imap.d/log.$MH_TEST_IMAP_LOG_LEVEL" >> "$MH"
+fi
+
+rm -f "$MH_TEST_DIR/Mail/imap.d/socket"
+status=0
+LLVM_PROFILE_FILE="$covdir/Mail-%m.profraw" "$MH_OBJ_DIR/target/debug/mhimap" imap start > "$actual"
+
+################################################################################
+start_test '1. inc'
+
+echo 'Incorporating new mail into imap/fold...' > "$expected.inc"
+echo >> "$expected.inc"
+printf '   1   10/24 me                 <<body >>\n' >> "$expected.inc"
+
+inc +imap -form scan.unseen -width 80 > "$actual"
+check "$actual" "$expected.inc"
+
+################################################################################
+# 2. rebuild mailbox
+uidvalidity=1603585238
+cat > $MH_TEST_DIR/panda/test/fold <<EOF
+From norm@example.com Sat Oct 25 19:20:38 2020 -0500
+Date:Sat, 25 Oct 2020 19:20:38 -0500
+from:me
+to:you
+X-IMAPbase: $uidvalidity 1 testseq
+Status: RO
+X-Status: 
+X-Keywords:          
+X-UID: 1
+
+body
+
+EOF
+
+################################################################################
+start_test '3. inc after rebuilt mailbox goes BOOM'
+
+# Kill the folder manager so inc will cause a re-SELECT.
+"$MH_OBJ_DIR/target/debug/mhimap" imap shutdown
+
+# TODO plumb this error out to inc
+
+check_exit '-eq 1' inc +imap
+if ! grep -q 'UIDVALIDITY changed' "$MH_TEST_DIR/Mail/imap.d/stderr"; then
+    cat "$MH_TEST_DIR/Mail/imap.d/stderr" >&2
+    fail "'UIDVALIDITY changed' not in $MH_TEST_DIR/Mail/imap.d/stderr"
+fi
+
+finish_test
+exit ${failed:-0}

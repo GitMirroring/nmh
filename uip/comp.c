@@ -18,6 +18,7 @@
 #include "sbr/showfile.h"
 #include "sbr/smatch.h"
 #include "sbr/refile.h"
+#include "sbr/concat.h"
 #include "sbr/cpydata.h"
 #include "sbr/m_draft.h"
 #include "sbr/m_convert.h"
@@ -38,6 +39,7 @@
 #include "sbr/m_maildir.h"
 #include <fcntl.h>
 #include "sbr/globals.h"
+#include "h/managed_folders.h"
 
 #define COMP_SWITCHES \
     X("draftfolder +folder", 0, DFOLDSW) \
@@ -103,15 +105,20 @@ main (int argc, char **argv)
     bool build = false;
     int i, in = NOTOK, isdf = 0, out, dat[5], format_len = 0;
     int outputlinelen = OUTPUTLINELEN;
-    char *cp, *cwd, *maildir, *dfolder = NULL;
+    char *cp, *cwd, *maildir = NULL, *dfolder = NULL;
     char *ed = NULL, *file = NULL, *form = NULL;
     char *folder = NULL, *msg = NULL, buf[BUFSIZ];
     char *to = NULL, *from = NULL, *cc = NULL, *fcc = NULL, *dp;
     char *subject = NULL;
-    char drft[BUFSIZ], **argp, **arguments;
+    char *drft;
+    int drft_msgnum;
+    char draft_fn_buf[BUFSIZ], **argp, **arguments;
     struct msgs *mp = NULL;
     struct format *fmt;
     struct stat st;
+    mh_managed_folders *mmfs = NULL;
+    mh_managed_folder *mmf;
+    mh_folder_manager_client *mfmc = NULL;
 
     if (nmh_init(argv[0], true, true)) { return 1; }
 
@@ -255,14 +262,50 @@ main (int argc, char **argv)
     if (!context_find ("path"))
 	free (path ("./", TFOLDER));
 
+    // TODO m_draft redoes this check; stop it.  This draft folder stuff needs big cleanup.
+    char *const draft_folder = context_find ("Draft-Folder");
     /*
      * Check if we are using a draft folder
      * and have specified a message in it.
      */
-    if ((dfolder || context_find ("Draft-Folder")) && !folder && msg && !file) {
+    if ((dfolder != NULL || draft_folder != NULL) && !folder && msg && !file) {
 	file = msg;
 	msg = NULL;
     }
+
+    bool draft_folder_is_managed = false;
+    if (dfolder != NULL || draft_folder != NULL) {
+	if (dfolder == NULL) {
+	    // TODO
+	    dfolder = draft_folder;
+	}
+	if (!mh_managed_folders_open(&mmfs)) {
+	    die("%s", mh_managed_folders_get_err_string(mmfs));
+	}
+	mmf = mh_managed_folder_lookup(mmfs, dfolder, strlen(dfolder));
+	if (mmf == NULL) {
+	    /* and have specified a message in it. */
+	    if (!folder && msg && !file) {
+		file = msg;
+		msg = NULL;
+	    }
+	} else {
+	    draft_folder_is_managed = true;
+	    if (!nwhat || build || folder || msg || file) {
+		die("only simple comp supports managed folder");
+	    }
+	    maildir = m_maildir (dfolder);
+	    if (chdir (maildir) == NOTOK)
+		adios (maildir, "unable to change directory to");
+	    mfmc = mh_folder_manager_connect(mmf);
+	    drft_msgnum = mh_folder_manager_create_draft(mfmc, dfolder);
+	    if (drft_msgnum == 0) {
+		die("%s", mh_managed_folders_get_err_string(mmfs));
+	    }
+	    drft = m_name(drft_msgnum);
+	}
+    }
+
     if (form && (folder || msg))
 	    die("can't mix forms and folders/msgs");
 
@@ -341,9 +384,12 @@ main (int argc, char **argv)
 	}
     }
 
+    if (!draft_folder_is_managed) {
 try_it_again:
-    strncpy (drft, build ? m_maildir ("draft")
-			: m_draft (dfolder, file, use, &isdf), sizeof(drft) - 1);
+    strncpy (draft_fn_buf, build ? m_maildir ("draft")
+			: m_draft (dfolder, file, use, &isdf), sizeof(draft_fn_buf) - 1);
+    drft = draft_fn_buf;
+    }
 
     /*
      * Check if we have an existing draft
@@ -364,10 +410,10 @@ try_it_again:
 	    adios (drft, "unable to stat");
 	printf ("Draft \"%s\" exists (%ld bytes).", drft, (long) st.st_size);
 	for (i = LISTDSW; i != YESW;) {
-	    if (!(argp = read_switch_multiword ("\nDisposition? ",
-						isdf ? aqrunl : aqrul)))
+            char *const *words = read_switch_multiword ("\nDisposition? ", isdf ? aqrunl : aqrul);
+	    if (words == NULL)
 		done (1);
-	    switch (i = smatch (*argp, isdf ? aqrunl : aqrul)) {
+	    switch (i = smatch (*words, isdf ? aqrunl : aqrul)) {
 		case NOSW: 
 		    done (0);
 		case NEWSW: 
@@ -380,10 +426,10 @@ try_it_again:
 		    use++;
 		    goto edit_it;
 		case LISTDSW: 
-		    showfile (++argp, drft);
+		    showfile (++words, drft);
 		    break;
 		case REFILSW: 
-		    if (refile (++argp, drft) == 0)
+		    if (refile (++words, drft) == 0)
 			i = YESW;
 		    break;
 		default: 
@@ -423,8 +469,19 @@ try_it_again:
 edit_it:
     context_save ();	/* save the context file */
 
-    if (nwhat)
+    if (nwhat) {
+        if (draft_folder_is_managed) {
+	    mfmc = mh_folder_manager_connect(mmf);
+	    if (!mh_folder_manager_update_draft(
+		    mfmc,
+		    dfolder,
+		    drft_msgnum)) {
+		die("in trouble updating draft %s", mh_managed_folders_get_err_string(mmfs));
+	    }
+        }
 	done (0);
+    }
+
     what_now (ed, nedit, use, drft, NULL, 0, NULL, NULL, 0, cwd, 0);
     done (1);
     return 1;

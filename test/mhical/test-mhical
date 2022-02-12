@@ -1000,7 +1000,7 @@ rm -f "$actual_err"
 
 # check null input
 start_test "null input"
-check_exit '-eq 1' mhical </dev/null
+check_exit '-eq 1' mhical
 
 
 # check timezone boundary at transition from daylight saving time, -2SU

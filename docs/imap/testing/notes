@@ -1,0 +1,7 @@
+* cyrus
+
+~sudo saslpasswd2 -c test~
+
+* panda
+
+All IMAP tests run against panda with a simple ~make check~.

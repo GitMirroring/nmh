@@ -8,6 +8,9 @@
  */
 
 #include "h/mh.h"
+
+#include <string.h>
+
 #include "sbr/getarguments.h"
 #include "sbr/concat.h"
 #include "sbr/seq_setprev.h"
@@ -36,6 +39,7 @@
 #include "sbr/utils.h"
 #include "sbr/m_maildir.h"
 #include "sbr/globals.h"
+#include "h/managed_folders.h"
 
 #define FOLDER_SWITCHES \
     X("all", 0, ALLSW) \
@@ -72,7 +76,7 @@ DEFINE_SWITCH_ARRAY(FOLDER, switches);
 #undef X
 
 static bool fshort;	        /* output only folder names                 */
-static int fcreat   = 0;	/* should we ask to create new folders?     */
+static int fcreat   = 0;	/* -1=no-create, 0=create, 1=ask-then-create */
 static bool fpack;		/* are we packing the folder?               */
 static bool fverb;		/* print actions taken while packing folder */
 static int fheader  = 0;	/* should we output a header?               */
@@ -136,7 +140,7 @@ main (int argc, char **argv)
     bool pushsw = false;
     bool popsw = false;
     char *cp, *dp, *msg = NULL, *argfolder = NULL;
-    char **ap, **argp, buf[BUFSIZ], **arguments;
+    char *const *ap, **argp, buf[BUFSIZ], **arguments;
 
     if (nmh_init(argv[0], true, true)) { return 1; }
 
@@ -387,7 +391,21 @@ main (int argc, char **argv)
 	 * Check if folder exists.  If not, then see if
 	 * we should create it, or just exit.
 	 */
-        create_folder (m_maildir (folder), fcreat, nonexistent_folder);
+
+        mh_managed_folders *mmfs;
+        if (!mh_managed_folders_open(&mmfs)) {
+            die("%s", mh_managed_folders_get_err_string(mmfs));
+        }
+	mh_managed_folder *const mmf = mh_managed_folder_lookup(mmfs, folder, strlen(folder));
+        if (mmf == NULL || fcreat == -1 || fshort) {
+            create_folder (m_maildir (folder), fcreat, nonexistent_folder);
+        } else {
+	    mh_folder_manager_client *const mfmc = mh_folder_manager_connect(mmf);
+	    // TODO this is broken:  don't create if it already exists.
+            if (!mh_folder_manager_make_folder(mfmc, folder)) {
+                die("%s", mh_managed_folders_get_err_string(mmfs));
+            }
+        }
 
 	if (get_folder_info (folder, msg) && argfolder) {
 	    /* update current folder */

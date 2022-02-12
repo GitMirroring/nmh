@@ -1,0 +1,19 @@
+fn main() {
+    println!("cargo:rustc-flags=@LDFLAGS@");
+    println!("cargo:rustc-link-search=native=@abs_top_builddir@/sbr");
+
+    println!("cargo:rustc-link-lib=static=mh");
+
+    // TODO configure may need to put rustc-link-search or other flags here
+
+    // nmhimapstore uses this directly.
+    println!("cargo:rustc-link-lib=lmdb");
+
+    // We don't use any of these directly, but libmh.a does.  They're actually
+    // all optional, but do we care?  Who is willing to install Rust but not
+    // Curl, Cyrus SASL, and OpenSSL?
+    println!("cargo:rustc-link-lib=crypto");
+    println!("cargo:rustc-link-lib=curl");
+    println!("cargo:rustc-link-lib=sasl2");
+    println!("cargo:rustc-link-lib=ssl");
+}

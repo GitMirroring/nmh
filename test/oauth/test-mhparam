@@ -9,5 +9,7 @@ if test -z "${MH_OBJ_DIR}"; then
 fi
 
 . "${srcdir}/test/oauth/common.sh"
+setup_test
+setup_service
 
 run_test "mhparam oauth" 'oauth'

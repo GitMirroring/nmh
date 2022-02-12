@@ -4,6 +4,7 @@
  * COPYRIGHT file in the root directory of the nmh distribution for
  * complete copyright information. */
 
+m_getfld_state_t m_getfld_state_from_fd(int);
 m_getfld_state_t m_getfld_state_init(FILE *);
 void m_getfld_state_reset(m_getfld_state_t *);
 void m_getfld_track_filepos(m_getfld_state_t *, FILE *);

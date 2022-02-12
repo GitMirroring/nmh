@@ -2,8 +2,6 @@
 
 . "${MH_OBJ_DIR}/test/common.sh"
 
-setup_test
-
 if [ "${OAUTH_SUPPORT}" -eq 0 ]; then
     test_skip 'no oauth support'
 fi
@@ -19,7 +17,8 @@ pop_port=${arith_val}
 arith_eval ${pop_port} + 1
 smtp_port=${arith_val}
 
-cat >> ${MH} <<EOF
+setup_service() {
+    cat >> ${MH} <<EOF
 oauth-test-scope: test-scope
 oauth-test-client_id: test-id
 oauth-test-client_secret: test-secret
@@ -27,6 +26,7 @@ oauth-test-auth_endpoint: http://127.0.0.1:${http_port}/oauth/auth
 oauth-test-token_endpoint: http://127.0.0.1:${http_port}/oauth/token
 oauth-test-redirect_uri: urn:ietf:wg:oauth:2.0:oob
 EOF
+}
 
 setup_pop() {
     pop_message=${MHTMPDIR}/testmessage

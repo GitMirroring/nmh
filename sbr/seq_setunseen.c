@@ -25,20 +25,19 @@
  */
 
 void
-seq_setunseen (struct msgs *mp, int seen)
+seq_setunseen (struct msgs *const mp, const int seen)
 {
-    int msgnum;
-    char **ap, *cp, *dp;
-
     /*
      * Get the list of sequences for Unseen-Sequence
      * and split them.
      */
-    if (!(cp = context_find (usequence)))
+    const char*const maybe_unseen_sequences = context_find (usequence);
+    if (maybe_unseen_sequences == NULL)
         return;
-    dp = mh_xstrdup(cp);
-    if (!(ap = brkstring (dp, " ", "\n")) || !*ap) {
-        free (dp);
+    char *const unseen_sequences = mh_xstrdup(maybe_unseen_sequences);
+    char *const *broken = brkstring (unseen_sequences, " ", "\n");
+    if (broken == NULL || *broken == NULL) {
+        free (unseen_sequences);
         return;
     }
 
@@ -46,19 +45,19 @@ seq_setunseen (struct msgs *mp, int seen)
      * Now add/delete each message which has the SELECT_UNSEEN
      * bit set to/from each of these sequences.
      */
-    for (; *ap; ap++) {
+    for (; *broken; broken++) {
 	if (seen) {
 	    /* make sure sequence exists first */
-	    if (seq_getnum(mp, *ap) != -1)
-		for (msgnum = mp->lowsel; msgnum <= mp->hghsel; msgnum++)
+	    if (seq_getnum(mp, *broken) != -1)
+		for (int msgnum = mp->lowsel; msgnum <= mp->hghsel; msgnum++)
 		    if (is_unseen (mp, msgnum))
-			seq_delmsg (mp, *ap, msgnum);
+			seq_delmsg (mp, *broken, msgnum);
 	} else {
-	    for (msgnum = mp->lowmsg; msgnum <= mp->hghmsg; msgnum++)
+	    for (int msgnum = mp->lowmsg; msgnum <= mp->hghmsg; msgnum++)
 		if (is_unseen (mp, msgnum))
-		    seq_addmsg (mp, *ap, msgnum, -1, 0);
+		    seq_addmsg (mp, *broken, msgnum, -1, 0);
 	}
     }
 
-    free (dp);
+    free (unseen_sequences);
 }

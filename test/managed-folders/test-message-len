@@ -1,0 +1,161 @@
+#!/bin/sh
+
+if [ -z "$MH_OBJ_DIR" ]; then
+    srcdir=`dirname "$0"`/../..
+    MH_OBJ_DIR=`cd "$srcdir" && pwd`; export MH_OBJ_DIR
+fi
+
+. "$MH_OBJ_DIR/test/common.sh"
+
+imap_skip_if_disabled
+
+setup_test_without_data
+
+expected="$MH_TEST_DIR/$$.expected"
+actual="$MH_TEST_DIR/$$.actual"
+
+################################################################################
+start_test 'ask protocol-tester to read too much'
+
+check_exit '-eq 1' "$MH_OBJ_DIR/test/managed-folders/protocol-tester" message-len 1
+
+################################################################################
+start_test 'len-only empty message'
+
+echo 'len:6' > "$expected"
+
+"$MH_OBJ_DIR/test/managed-folders/protocol-tester" message-len 0 > "$actual"
+check "$expected" "$actual"
+
+################################################################################
+start_test '7 characters'
+
+cat > "$expected" <<EOF
+len:7
+
+EOF
+
+"$MH_OBJ_DIR/test/managed-folders/protocol-tester" message-len 1 > "$actual" <<EOF
+
+EOF
+check "$expected" "$actual"
+
+################################################################################
+start_test '8 characters'
+
+cat > "$expected" <<EOF
+len:8
+.
+EOF
+
+"$MH_OBJ_DIR/test/managed-folders/protocol-tester" message-len 2 > "$actual" <<EOF
+.
+EOF
+check "$expected" "$actual"
+
+################################################################################
+start_test '9 characters'
+
+cat > "$expected" <<EOF
+len:9
+..
+EOF
+
+"$MH_OBJ_DIR/test/managed-folders/protocol-tester" message-len 3 > "$actual" <<EOF
+..
+EOF
+check "$expected" "$actual"
+
+################################################################################
+start_test '7 characters'
+
+cat > "$expected" <<EOF
+len:11
+...
+EOF
+
+"$MH_OBJ_DIR/test/managed-folders/protocol-tester" message-len 4 > "$actual" <<EOF
+...
+EOF
+check "$expected" "$actual"
+
+################################################################################
+start_test '99 characters'
+
+cat > "$expected" <<EOF
+len:98
+..........................................................................................
+EOF
+
+"$MH_OBJ_DIR/test/managed-folders/protocol-tester" message-len 91 > "$actual" <<EOF
+..........................................................................................
+EOF
+check "$expected" "$actual"
+
+################################################################################
+start_test '100 characters'
+
+cat > "$expected" <<EOF
+len:99
+...........................................................................................
+EOF
+
+"$MH_OBJ_DIR/test/managed-folders/protocol-tester" message-len 92 > "$actual" <<EOF
+...........................................................................................
+EOF
+check "$expected" "$actual"
+
+################################################################################
+start_test '101 characters'
+
+cat > "$expected" <<EOF
+len:101
+............................................................................................
+EOF
+
+"$MH_OBJ_DIR/test/managed-folders/protocol-tester" message-len 93 > "$actual" <<EOF
+............................................................................................
+EOF
+check "$expected" "$actual"
+
+################################################################################
+start_test '102 characters'
+
+cat > "$expected" <<EOF
+len:102
+.............................................................................................
+EOF
+
+"$MH_OBJ_DIR/test/managed-folders/protocol-tester" message-len 94 > "$actual" <<EOF
+.............................................................................................
+EOF
+check "$expected" "$actual"
+
+################################################################################
+start_test '103 characters'
+
+cat > "$expected" <<EOF
+len:103
+..............................................................................................
+EOF
+
+"$MH_OBJ_DIR/test/managed-folders/protocol-tester" message-len 95 > "$actual" <<EOF
+..............................................................................................
+EOF
+check "$expected" "$actual"
+
+################################################################################
+start_test '104 characters'
+
+cat > "$expected" <<EOF
+len:104
+...............................................................................................
+EOF
+
+"$MH_OBJ_DIR/test/managed-folders/protocol-tester" message-len 96 > "$actual" <<EOF
+...............................................................................................
+EOF
+check "$expected" "$actual"
+
+finish_test
+exit failed

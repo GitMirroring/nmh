@@ -1,0 +1,64 @@
+#!/bin/sh
+
+testname=${0#$srcdir/}
+
+if test -z "$MH_OBJ_DIR"; then
+    srcdir=`dirname "$0"`/../..
+    MH_OBJ_DIR=`cd "$srcdir" && pwd`; export MH_OBJ_DIR
+fi
+
+. "$MH_OBJ_DIR/test/common.sh"
+
+imap_skip_if_disabled
+
+setup_test_without_data Mail
+
+cat >> "$MH" <<EOF
+Managed-Folders: imap
+imap-manager: $MH_OBJ_DIR/bogus-path-to-prevent-startup
+imap-socket: $MH_TEST_DIR/Mail/imap.d/socket
+imap-db: $MH_TEST_DIR/Mail/imap.d
+imap-host: 127.0.0.1
+imap-port: 993
+imap-auth: PREAUTH
+imap-tls: don't protect my data i know what i'm doing
+EOF
+
+expected="$MH_TEST_DIR/$$.expected"
+actual="$MH_TEST_DIR/$$.actual"
+
+################################################################################
+start_test 'folder -nocreate should not talk to folder manager'
+
+cat > "$expected" <<EOF
+folder: folder imap/folder does not exist
+EOF
+run_prog folder -fast -nocreate +imap/folder > "$actual" 2>&1 || st=$?
+check "$expected" "$actual"
+
+mkdir "$MHTMPDIR/imap"
+mkdir "$MHTMPDIR/imap/folder"
+
+cat > "$expected" <<EOF
+imap/folder
+EOF
+run_prog folder -fast -nocreate +imap/folder > "$actual"
+check "$expected" "$actual" 'keep first'
+
+# Reusing same expected output
+run_prog folder -fast -nocreate > "$actual"
+check "$expected" "$actual" 'keep first'
+
+################################################################################
+start_test 'folder -fast should not talk to folder manager even w/o -nocreate'
+
+# TODO Unclear what we really want to do here.  What is '-fast' for?  MH-E
+# simply runs 'folder -fast' when it thinks a folder already exists.
+# Probably it should pass -nocreate there.
+
+# Reusing same expected output
+run_prog folder -fast > "$actual"
+check "$expected" "$actual"
+
+finish_test
+exit $failed

@@ -561,7 +561,8 @@ static void
 mhl_format (char *file, int length, int width)
 {
     int i;
-    char *bp, **ip;
+    char *bp;
+    char const *const *ip = (char const *const *)ignores;
     char *ap, name[NAMESZ];
     struct mcomp *c1;
     struct stat st;
@@ -598,7 +599,7 @@ mhl_format (char *file, int length, int width)
     if ((i = sc_length ()) > 5)
 	global.c_length = i - 1;
     global.c_flags = BELL;		/* BELL is default */
-    *(ip = ignores) = NULL;
+    ignores[0] = NULL;
     filter_nargs = 0;
 
     while (vfgets (fp, &ap) == OK) {
@@ -624,19 +625,18 @@ mhl_format (char *file, int length, int width)
 		 * it to the end of the current "ignores" list.
 		 */
 		if (!strcasecmp (name, "ignores")) {
-		    char **tmparray, **p;
 		    int n = 0;
 
 		    /* split the fields */
-		    tmparray = brkstring (mh_xstrdup(++parptr), ",", NULL);
+		    char *const *const tmparray = brkstring (mh_xstrdup(++parptr), ",", NULL);
 
 		    /* count number of fields split */
-		    p = tmparray;
+		    char *const *p = tmparray;
 		    while (*p++)
 			n++;
 
 		    /* copy pointers to split fields to ignores array */
-		    ip = copyip (tmparray, ip, MAXARGS - num_ignores);
+		    ip = copyip ((const char *const *)tmparray, (char const **)ip, MAXARGS - num_ignores);
 		    num_ignores += n;
 		    continue;
 		}

@@ -1,0 +1,246 @@
+#!/bin/sh
+
+testname=${0#$srcdir/}
+
+# setup copied from test-scan
+
+if test -z "$MH_OBJ_DIR"; then
+    srcdir=`dirname "$0"`/../..
+    MH_OBJ_DIR=`cd "$srcdir" && pwd`; export MH_OBJ_DIR
+fi
+
+. "$MH_OBJ_DIR/test/common.sh"
+
+imap_skip_if_disabled
+
+setup_test_without_data Mail
+
+rm -rf "$MH_TEST_DIR/panda"
+
+imap_cleanup() {
+    #### Save exit status to use as status for this program.
+    status=$?
+    set +e
+
+    [ -n "$imapd_pid" ] && kill $imapd_pid
+    "$MH_OBJ_DIR/target/debug/mhimap" imap shutdown
+
+    # TODO have cleanup allow additional cleanup registration?
+    #  Or just allow it to accept status as argument.
+    (exit $status)
+    cleanup
+}
+trap imap_cleanup 0
+
+covdir="$MH_OBJ_DIR/covdata/${MH_COVERAGE_PROFILE:-default}/$testname"
+install -d "$covdir"
+export LLVM_PROFILE_FILE="$covdir/Mail-%m.profraw"
+
+start_fakeinetd env "HOME=$MH_TEST_DIR/panda" "$PANDA_IMAPD"
+imapd_pid=$fakeinetd_pid
+
+# TODO imap-manager: $MH_LIBEXEC_DIR/folder-managers/imap
+# TODO imap-socket: relative path
+# TODO can we come up with reasonable default of socket path?
+cat >> "$MH" <<EOF
+Managed-Folders: imap
+imap-manager: $MH_OBJ_DIR/target/debug/imap-folder-manager
+imap-socket: $MH_TEST_DIR/Mail/imap.d/socket
+imap-db: $MH_TEST_DIR/Mail/imap.d
+imap-host: 127.0.0.1
+imap-port: $fakeinetd_port
+imap-auth: PREAUTH
+imap-tls: don't protect my data i know what i'm doing
+imap-mailbox-root: test/
+EOF
+if [ -n "$MH_TEST_IMAP_LOG_LEVEL" ]; then
+    echo "imap-log-level: $MH_TEST_IMAP_LOG_LEVEL" >> "$MH"
+    echo "imap-log-$MH_TEST_IMAP_LOG_LEVEL-to: $MH_TEST_DIR/Mail/imap.d/log.$MH_TEST_IMAP_LOG_LEVEL" >> "$MH"
+fi
+
+mkdir "$MH_TEST_DIR/panda"
+mkdir "$MH_TEST_DIR/panda/test"
+
+expected="$MH_TEST_DIR/$$.expected"
+actual="$MH_TEST_DIR/$$.actual"
+
+cat > "$MH_TEST_DIR/panda/test/folder" <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+subject: one
+X-IMAPbase: 1603585238 12
+Status: RO
+X-Status: 
+X-Keywords:          
+X-UID: 11
+
+body
+
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+subject: two
+Status: RO
+X-Status: 
+X-Keywords:          
+X-UID: 12
+
+body
+
+EOF
+
+start_test 'inc'
+check_exit '-eq 0' inc +imap
+
+################################################################################
+start_test 'ADD: mark -seq unseen 1 -> unseen: 1'
+
+cat > "$expected" <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+subject: one
+X-IMAPbase: 1603585238 12
+Status: O
+X-Status: 
+X-Keywords:                      
+X-UID: 11
+
+body
+
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+subject: two
+Status: RO
+X-Status: 
+X-Keywords:                 
+X-UID: 12
+
+body
+
+EOF
+
+check_exit '-eq 0' mark -add -seq unseen +imap/folder 1
+check "$MH_TEST_DIR/panda/test/folder" "$expected" 'keep first'
+
+################################################################################
+start_test 'REPLACE: mark -zero -seq unseen 2 -> unseen: 2'
+
+cat > "$expected" <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+subject: one
+X-IMAPbase: 1603585238 12
+Status: RO
+X-Status: 
+X-Keywords:                     
+X-UID: 11
+
+body
+
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+subject: two
+Status: O
+X-Status: 
+X-Keywords:                  
+X-UID: 12
+
+body
+
+EOF
+
+check_exit '-eq 0' mark -zero -add -seq unseen +imap/folder 2
+check "$MH_TEST_DIR/panda/test/folder" "$expected" 'keep first'
+
+################################################################################
+start_test 'ADD: mark -seq unseen 1 -> unseen : 1 2'
+
+cat > "$expected" <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+subject: one
+X-IMAPbase: 1603585238 12
+Status: O
+X-Status: 
+X-Keywords:                      
+X-UID: 11
+
+body
+
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+subject: two
+Status: O
+X-Status: 
+X-Keywords:                  
+X-UID: 12
+
+body
+
+EOF
+
+check_exit '-eq 0' mark -add -seq unseen +imap/folder 1
+check "$MH_TEST_DIR/panda/test/folder" "$expected" 'keep first'
+
+################################################################################
+start_test 'DEL: mark -del -seq unseen 2 -> unseen : 1'
+
+cat > "$expected" <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+subject: one
+X-IMAPbase: 1603585238 12
+Status: O
+X-Status: 
+X-Keywords:                      
+X-UID: 11
+
+body
+
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+subject: two
+Status: RO
+X-Status: 
+X-Keywords:                 
+X-UID: 12
+
+body
+
+EOF
+
+check_exit '-eq 0' mark -del -seq unseen +imap/folder 2
+check "$MH_TEST_DIR/panda/test/folder" "$expected" 'keep first'
+
+################################################################################
+start_test 'mark -list'
+
+# TODO nmh-picked is for internal use only and should not appear in any output.
+cat > "$expected" <<EOF
+nmh-picked: 1
+unseen: 1
+EOF
+run_prog mark -list +imap/folder > "$actual"
+check "$actual" "$expected"
+
+finish_test
+exit ${failed:-0}

@@ -9,6 +9,8 @@ if test -z "${MH_OBJ_DIR}"; then
 fi
 
 . "${srcdir}/test/oauth/common.sh"
+setup_test
+setup_service
 
 check_exit '-eq 1' send -
 
@@ -231,13 +233,13 @@ start_test 'no creds file -- should tell user to mhlogin'
 
 rm -f "${MHTMPDIR}/oauth-test"
 
-test_send_only_fakesmtp 'post: no credentials -- run mhlogin -saslmech xoauth2 -authservice test
-send: message not delivered to anyone'
+test_send_only_fakesmtp "post: credential file not found -- run mhlogin -saslmech xoauth2 -authservice test $MHTMPDIR/oauth-test: No such file or directory
+send: message not delivered to anyone"
 
 # TEST
 start_test 'empty creds file -- should tell user to mhlogin'
 
-fake_creds < /dev/null
+fake_creds
 
 test_send_only_fakesmtp 'post: user not found in cred file: nobody@example.com
 send: message not delivered to anyone'

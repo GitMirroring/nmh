@@ -17,7 +17,7 @@
 
 
 int
-showfile (char **arg, char *file)
+showfile (char *const *arg, char *const file)
 {
     pid_t pid;
     int vecp;

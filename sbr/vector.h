@@ -32,9 +32,10 @@ svector_t svector_create(size_t);
 void svector_free(svector_t) NONNULL(1);
 char *svector_push_back(svector_t, char *) NONNULL(1);
 char *svector_at(svector_t, size_t) NONNULL(1);
-char **svector_find(svector_t, const char *) NONNULL(1) PURE;
-char **svector_strs(svector_t) NONNULL(1) PURE;
-size_t svector_size(svector_t) NONNULL(1) PURE;
+char *svector_read_at(const struct svector *, size_t) NONNULL(1);
+char **svector_find(const struct svector *, const char *) NONNULL(1) PURE;
+char **svector_strs(const struct svector *) NONNULL(1) PURE;
+size_t svector_size(const struct svector *) NONNULL(1) PURE;
 
 typedef struct ivector *ivector_t;
 

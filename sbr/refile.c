@@ -18,7 +18,7 @@
 
 
 int
-refile (char **arg, char *file)
+refile (char *const *arg, char *const file)
 {
     pid_t pid;
     int vecp;

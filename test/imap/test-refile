@@ -1,0 +1,200 @@
+#!/bin/sh
+
+# TODO this must have bitrotted to oblivion...
+
+testname=${0#$srcdir/}
+
+# setup copied from test-scan
+
+if test -z "$MH_OBJ_DIR"; then
+    srcdir=`dirname "$0"`/../..
+    MH_OBJ_DIR=`cd "$srcdir" && pwd`; export MH_OBJ_DIR
+fi
+
+. "$MH_OBJ_DIR/test/common.sh"
+
+imap_skip_if_disabled
+
+setup_test_without_data Mail
+
+rm -rf "$MH_TEST_DIR/panda"
+
+imap_cleanup() {
+    #### Save exit status to use as status for this program.
+    status=$?
+    set +e
+
+    [ -n "$imapd_pid" ] && kill $imapd_pid
+    "$MH_OBJ_DIR/target/debug/mhimap" imap shutdown
+
+    # TODO have cleanup allow additional cleanup registration?
+    #  Or just allow it to accept status as argument.
+    (exit $status)
+    cleanup
+}
+trap imap_cleanup 0
+
+covdir="$MH_OBJ_DIR/covdata/${MH_COVERAGE_PROFILE:-default}/$testname"
+install -d "$covdir"
+export LLVM_PROFILE_FILE="$covdir/Mail-%m.profraw"
+
+start_fakeinetd env "HOME=$MH_TEST_DIR/panda" "$PANDA_IMAPD"
+imapd_pid=$fakeinetd_pid
+
+# TODO imap-manager: $MH_LIBEXEC_DIR/folder-managers/imap
+# TODO imap-socket: relative path
+# TODO can we come up with reasonable default of socket path?
+cat >> "$MH" <<EOF
+Managed-Folders: imap
+imap-manager: $MH_OBJ_DIR/target/debug/imap-folder-manager
+imap-socket: $MH_TEST_DIR/Mail/imap.d/socket
+imap-db: $MH_TEST_DIR/Mail/imap.d
+imap-host: 127.0.0.1
+imap-port: $fakeinetd_port
+imap-auth: PREAUTH
+imap-tls: don't protect my data i know what i'm doing
+imap-mailbox-root: test/
+EOF
+if [ -n "$MH_TEST_IMAP_LOG_LEVEL" ]; then
+    echo "imap-log-level: $MH_TEST_IMAP_LOG_LEVEL" >> "$MH"
+    echo "imap-log-$MH_TEST_IMAP_LOG_LEVEL-to: $MH_TEST_DIR/Mail/imap.d/log.$MH_TEST_IMAP_LOG_LEVEL" >> "$MH"
+fi
+
+mkdir "$MH_TEST_DIR/panda"
+mkdir "$MH_TEST_DIR/panda/test"
+
+expected="$MH_TEST_DIR/$$.expected"
+actual="$MH_TEST_DIR/$$.actual"
+
+for i in 1 2 3; do
+    cat > "$MH_TEST_DIR/panda/test/fold$i" <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+X-IMAPbase: 1603585238 1
+Status: RO
+X-Status: 
+X-Keywords:          
+X-UID: 1
+
+initial message in fold$i
+
+EOF
+done
+
+start_test 'initial inc'
+
+cat >  "$expected.inc" <<EOF
+Incorporating new mail into imap/fold1...
+
+   1  10/24 me                 <<initial message in fold1 >>
+Incorporating new mail into imap/fold2...
+
+   1  10/24 me                 <<initial message in fold2 >>
+Incorporating new mail into imap/fold3...
+
+   1  10/24 me                 <<initial message in fold3 >>
+EOF
+
+inc +imap > "$actual"
+check "$actual" "$expected.inc"
+
+################################################################################
+start_test 'refile'
+
+check_exit '-eq 0' refile -src +imap/fold1 1 +imap/fold2
+
+start_test 'scan src folder after refile finds no messages'
+
+cat > "$expected" <<EOF
+scan: no messages match specification
+EOF
+scan -width 80 +imap/fold1 > "$actual" 2>&1 || :
+check "$actual" "$expected"
+
+start_test 'scan dst folder after refile finds refiled message'
+
+cat > "$expected" <<EOF
+   1  10/24 me                 <<initial message in fold2 >>
+   2+ 10/24 me                 <<initial message in fold1 >>
+EOF
+scan -width 80 +imap/fold2 > "$actual"
+check "$actual" "$expected"
+
+################################################################################
+start_test 'refile -link -file'
+
+refiled_file="$MH_TEST_DIR/$$.refiled-file"
+cat > "$refiled_file" <<EOF
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+
+refile-link file
+EOF
+check_exit '-eq 0' refile -link -file "$refiled_file" +imap/fold1
+if [ -e "$refiled_file" ]; then
+    rm "$refiled_file"
+else
+    fail "$refiled_file missing after refile -link"
+fi
+
+start_test 'scan dst folder after refile -link -file finds refiled message'
+
+cat > "$expected" <<EOF
+   1+ 10/24 me                 <<refile-link file >>
+EOF
+scan -width 80 +imap/fold1 > "$actual"
+check "$actual" "$expected"
+
+################################################################################
+start_test 'refile -file'
+
+refiled_file="$MH_TEST_DIR/$$.refiled-file"
+cat > "$refiled_file" <<EOF
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+
+refiled file
+EOF
+check_exit '-eq 0' refile -file "$refiled_file" +imap/fold3
+if [ -e "$refiled_file" ]; then
+    rm -f "$refiled_file" || :
+    fail "$refiled_file missing after refile"
+fi
+
+start_test 'scan dst folder after refile -file finds refiled message'
+
+cat > "$expected" <<EOF
+   1  10/24 me                 <<initial message in fold3 >>
+   2+ 10/24 me                 <<refiled file >>
+EOF
+scan -width 80 +imap/fold3 > "$actual"
+check "$actual" "$expected"
+
+################################################################################
+start_test 'rebuild local from scratch'
+
+rm -rf "$MH_TEST_DIR/Mail/imap" "$MH_TEST_DIR/Mail/imap.d/imap"
+
+cat >  "$expected.inc" <<EOF
+Incorporating new mail into imap/fold1...
+
+   1  10/24 me                 <<refile-link file >>
+Incorporating new mail into imap/fold2...
+
+   1  10/24 me                 <<initial message in fold2 >>
+   2  10/24 me                 <<initial message in fold1 >>
+Incorporating new mail into imap/fold3...
+
+   1  10/24 me                 <<initial message in fold3 >>
+   2  10/24 me                 <<refiled file >>
+EOF
+
+inc +imap > "$actual"
+check "$actual" "$expected.inc"
+
+finish_test
+exit ${failed:-0}

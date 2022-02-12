@@ -1,0 +1,14 @@
+[package]
+name = "imap-folder-manager"
+# TODO derive from nmh version
+version = "0.0.0"
+edition = "2018"
+
+[dependencies]
+libc = "0.2"
+log = { version = "0.4", features = ["std"] }
+# nmh
+managed-folders = { path = "../../managedfolders" }
+nmh = { path = "../../sbr/rust" }
+nmhimapstore = { path = "../store" }
+nmhimaptypes = { path = "../types" }

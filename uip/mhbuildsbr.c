@@ -645,7 +645,7 @@ static int
 user_content(FILE *in, char *buf, CT *ctp, const char *infilename, bool listsw)
 {
     int	extrnal, vrsn;
-    char *cp, **ap;
+    char *cp;
     char buffer[NMH_BUFSIZ];
     struct multipart *m;
     struct part **pp;
@@ -961,8 +961,8 @@ use_forw:
 	struct msgs *mp;
 
 	if (ci->ci_magic) {
-	    ap = brkstring (ci->ci_magic, " ", "\n");
-	    copyip (ap, arguments, MAXARGS);
+	    char **ap = brkstring (ci->ci_magic, " ", "\n");
+	    copyip ((const char *const *)ap, (char const **)arguments, MAXARGS);
 	} else {
 	    arguments[0] = "cur";
 	    arguments[1] = NULL;
@@ -970,7 +970,7 @@ use_forw:
 	folder = NULL;
 
 	/* search the arguments for a folder name */
-	for (ap = arguments; *ap; ap++) {
+	for (char **ap = arguments; *ap; ap++) {
 	    cp = *ap;
 	    if (*cp == '+' || *cp == '@') {
 		if (folder)
@@ -985,7 +985,7 @@ use_forw:
 
 	if (!(mp = folder_read (folder, 0)))
 	    die("unable to read folder %s", folder);
-	for (ap = arguments; *ap; ap++) {
+	for (char **ap = arguments; *ap; ap++) {
 	    cp = *ap;
 	    if (*cp != '+' && *cp != '@')
 		if (!m_convert (mp, cp))

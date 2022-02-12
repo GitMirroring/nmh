@@ -146,10 +146,8 @@ static bool post(struct curl_ctx *, const char *, const char *);
  * If refreshing, writes freshened tokens to disk.
  *
  * Exits via adios on any error.
- *
- * Always returns OK for now, but in the future could return NOTOK on error.
  */
-int
+void
 mh_oauth_do_xoauth(const char *user, const char *svc, unsigned char **oauth_res,
 		   size_t *oauth_res_len, FILE *log)
 {
@@ -169,7 +167,7 @@ mh_oauth_do_xoauth(const char *user, const char *svc, unsigned char **oauth_res,
     fp = lkfopendata(fn, "r+", &failed_to_lock);
     if (fp == NULL) {
         if (errno == ENOENT) {
-            die("no credentials -- run mhlogin -saslmech xoauth2 -authservice %s", svc);
+            adios(fn, "credential file not found -- run mhlogin -saslmech xoauth2 -authservice %s", svc);
         }
         adios(fn, "failed to open");
     }
@@ -211,8 +209,6 @@ mh_oauth_do_xoauth(const char *user, const char *svc, unsigned char **oauth_res,
     mh_oauth_free(ctx);
 
     *oauth_res = (unsigned char *) client_res;
-
-    return OK;
 }
 
 static bool

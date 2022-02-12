@@ -25,7 +25,7 @@ check_exit '-eq 1' anno -number 0
 check_exit '-eq 1' anno -number -number
 check_exit '-eq 1' anno + @
 check_exit '-eq 1' anno -draft 42
-check_exit '-eq 1' anno -draft -list </dev/null
+check_exit '-eq 1' anno -draft -list
 check_exit '-eq 1' anno -draft -list -comp foo
 check_exit '-eq 1' anno -draft -comp f.o:
 check_exit '-eq 1' anno -draft -comp ''

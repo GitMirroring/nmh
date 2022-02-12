@@ -1,0 +1,9 @@
+[package]
+name = "mhimap"
+# TODO derive from nmh version
+version = "0.0.0"
+edition = "2018"
+
+[dependencies]
+nmh = { path = "../../sbr/rust" }
+nmhimapstore = { path = "../store" }

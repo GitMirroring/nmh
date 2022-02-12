@@ -66,6 +66,21 @@ AS_IF([test -n "$with_smtpserver"], [smtpserver="$with_smtpserver"],
       [smtpserver="localhost"])
 AC_SUBST([smtpserver])dnl
 
+EXPERIMENTAL_IMAP=no
+AC_ARG_ENABLE(
+	experimental-imap-folder-manager,
+        [AS_HELP_STRING(
+                [--enable-experimental-imap-folder-manager],
+                [enable experimental IMAP folder manager])],
+	[if test "${enableval}" = "yes"; then
+        	EXPERIMENTAL_IMAP=yes
+                AC_DEFINE(
+                	[EXPERIMENTAL_IMAP], [1],
+        		[Define to use the experimental IMAP folder manager.])
+		AC_SUBST([EXPERIMENTAL_IMAP])
+         fi])
+dnl TODO require cargo and bindgen if enabled.
+
 dnl -------------------------------------------------------------------
 dnl Default location is /usr/local/nmh/{bin,etc,libexec,man}, unless we
 dnl find an existing installation, in which case we use its location.
@@ -647,9 +662,24 @@ TLS support                : ${tls_support}
 OAuth support              : ${oauth_support}
 ])])dnl
 
+dnl TODO move up with other as-yet-unwritten rust configuration
+dnl TODO ac_pwd doesn't seem right
+CARGO_TARGET_DIR=$ac_pwd/target
+AC_SUBST([CARGO_TARGET_DIR])
+dnl TODO
+RLS=rls
+AC_SUBST([RLS])
+
 dnl ---------------
 dnl OUTPUT MAKEFILE
 dnl ---------------
-AC_CONFIG_FILES([Makefile test/common.sh])
+AC_CONFIG_FILES([.dir-locals.el], [cp .dir-locals.el $ac_abs_srcdir])
+AC_CONFIG_FILES([
+	Makefile
+	sbr/rust/build.rs
+	test/common.sh
+])
+AC_CONFIG_FILES([rls], [chmod +x rls])
 AC_CONFIG_FILES([uip/spost], [chmod +x uip/spost])
+
 AC_OUTPUT

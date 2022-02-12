@@ -1,0 +1,113 @@
+#!/bin/sh
+
+testname=${0#$srcdir/}
+
+if test -z "$MH_OBJ_DIR"; then
+    srcdir=`dirname "$0"`/../..
+    MH_OBJ_DIR=`cd "$srcdir" && pwd`; export MH_OBJ_DIR
+fi
+
+. "$MH_OBJ_DIR/test/common.sh"
+
+imap_skip_if_disabled
+
+setup_test_without_data Mail
+
+rm -rf "$MH_TEST_DIR/panda"
+
+imap_cleanup() {
+    #### Save exit status to use as status for this program.
+    status=$?
+    set +e
+
+    [ -n "$imapd_pid" ] && kill $imapd_pid
+
+    for i in 1 2; do
+        "$MH_OBJ_DIR/target/debug/mhimap" imap$i shutdown
+    done
+
+    if [ -z "$MH_TEST_NOCLEANUP" ]; then
+        rm -rf "$MH_TEST_DIR/panda"
+    fi
+
+    # TODO have cleanup allow additional cleanup registration?
+    #  Or just allow it to accept status as argument.
+    (exit $status)
+    cleanup
+}
+trap imap_cleanup 0
+
+covdir="$MH_OBJ_DIR/covdata/${MH_COVERAGE_PROFILE:-default}/$testname"
+install -d "$covdir"
+
+mkdir "$MH_TEST_DIR/panda"
+mkdir "$MH_TEST_DIR/panda/test"
+
+expected="$MH_TEST_DIR/$$.expected"
+actual="$MH_TEST_DIR/$$.actual"
+
+start_fakeinetd env "HOME=$MH_TEST_DIR/panda" "$PANDA_IMAPD"
+imapd_pid=$fakeinetd_pid
+
+start() {
+    rm -f "$MH_TEST_DIR/Mail/$1.d/socket"
+    status=0
+    LLVM_PROFILE_FILE="$covdir/Mail-%m.profraw" "$MH_OBJ_DIR/target/debug/mhimap" $1 start > "$actual" 2>&1 || status=$?
+}
+
+echo 'Managed-Folders: imap1 imap2' >> "$MH"
+for i in 1 2; do
+    cat >> "$MH" <<EOF
+imap$i-manager: $MH_OBJ_DIR/target/debug/imap-folder-manager
+imap$i-socket: $MH_TEST_DIR/Mail/imap$i.d/socket
+imap$i-db: $MH_TEST_DIR/Mail/imap$i.d
+imap$i-host: 127.0.0.1
+imap$i-port: $fakeinetd_port
+imap$i-tls: don't protect my data i know what i'm doing
+imap$i-auth: PREAUTH
+imap$i-mailbox-root: test/
+EOF
+    if [ -n "$MH_TEST_IMAP_LOG_LEVEL" ]; then
+        echo "imap$i-log-level: $MH_TEST_IMAP_LOG_LEVEL" >> "$MH"
+        echo "imap$i-log-$MH_TEST_IMAP_LOG_LEVEL-to: $MH_TEST_DIR/Mail/imap$i.d/log.$MH_TEST_IMAP_LOG_LEVEL" >> "$MH"
+    fi
+    start imap$i
+done
+
+################################################################################
+start_test 'folder +imap1/fold -create'
+
+check_exit '-eq 0' folder +imap1/fold -create
+
+################################################################################
+start_test 'folder +imap2/fold -create'
+
+# TODO Oops folder -create when folder is already known LOCALLY to exist tries to create over IMAP!
+
+cat > "$expected" <<EOF
+folder: failed to create folder imap2/fold:  Can't create mailbox node $MH_TEST_DIR/panda/test/fold: File exists
+EOF
+
+status=1
+folder +imap2/fold -create > "$actual" 2>&1 || status=$?
+check "$actual" "$expected"
+if [ $status -ne 1 ]; then
+    fail "folder exited $status rather than 1"
+fi
+
+################################################################################
+start_test 'inc +imap2 leaves imap2/fold SELECTed'
+
+inc +imap2
+
+################################################################################
+start_test 'rmf +imap1/fold fails because imap1 manager has it SELECTED'
+
+rmf +imap1/fold -nointeractive || status=$?
+if ! grep -q 'NO Mailbox test/fold is in use by another process' "$MH_TEST_DIR/Mail/imap1.d/stderr"; then
+    cat "$MH_TEST_DIR/Mail/imap1.d/stderr" >&2
+    fail 'mailbox deletion not disallowed'
+fi
+
+finish_test
+exit ${failed:-0}

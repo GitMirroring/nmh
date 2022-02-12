@@ -22,7 +22,6 @@
 #include "sbr/context_save.h"
 #include "sbr/context_replace.h"
 #include "sbr/context_find.h"
-#include "sbr/brkstring.h"
 #include "sbr/ambigsw.h"
 #include "sbr/path.h"
 #include "sbr/print_version.h"
@@ -39,6 +38,8 @@
 #include "sbr/terminal.h"
 #include "sbr/maildir_read_and_sort.h"
 #include "sbr/globals.h"
+#include "h/managed_folders.h"
+#include "h/folder.h"
 
 #define SCAN_SWITCHES \
     X("clear", 0, CLRSW) \
@@ -71,15 +72,13 @@ main (int argc, char **argv)
     int ontty = 0;
     int width = -1;
     bool revflag = false;
-    int i, state, msgnum;
-    ivector_t seqnum = ivector_create (0);
+    int state, msgnum;
     bool unseen;
-    int num_unseen_seq = 0;
-    char *cp, *maildir, *file = NULL, *folder = NULL;
+    char *cp, *file = NULL, *folder = NULL;
     char *form = NULL, *format = NULL, buf[BUFSIZ];
     char **argp, *nfs, **arguments;
     struct msgs_array msgs = { 0, 0, NULL };
-    struct msgs *mp;
+    const struct msgs *mp;
     charstring_t scanl = NULL;
     FILE *in;
 
@@ -269,44 +268,15 @@ main (int argc, char **argv)
 	app_msgarg(&msgs, "all");
     if (!folder)
 	folder = getfolder (1);
-    maildir = m_maildir (folder);
-
-    if (chdir (maildir) == NOTOK)
-	adios (maildir, "unable to change directory to");
-
-    /* read folder and create message structure */
-    if (!(mp = folder_read (folder, 1)))
-	die("unable to read folder %s", folder);
-
-    /* check for empty folder */
-    if (mp->nummsg == 0)
-	die("no messages in %s", folder);
-
-    /* parse all the message ranges/sequences and set SELECTED */
-    for (msgnum = 0; msgnum < msgs.size; msgnum++)
-	if (!m_convert (mp, msgs.msgs[msgnum]))
-	    done(1);
-    seq_setprev (mp);			/* set the Previous-Sequence */
-
-    context_replace (pfolder, folder);	/* update current folder         */
-    seq_save (mp);			/* synchronize message sequences */
-    context_save ();			/* save the context file         */
-
-    /*
-     * Get the sequence number for each sequence
-     * specified by Unseen-Sequence
-     */
-    if ((cp = context_find (usequence)) && *cp) {
-	char **ap, *dp;
-
-	dp = mh_xstrdup(cp);
-	ap = brkstring (dp, " ", "\n");
-	for (i = 0; ap && *ap; i++, ap++)
-	    ivector_push_back (seqnum, seq_getnum (mp, *ap));
-
-	num_unseen_seq = i;
-        free(dp);
+    mh_managed_folders *mmfs;
+    if (!mh_managed_folders_open(&mmfs)) {
+            die("%s", mh_managed_folders_get_err_string(mmfs));
     }
+    mh_folder *mhf;
+    if (!mh_folder_open(&mhf, folder, mmfs))
+        die("%s", mh_folder_get_err_string(mhf));
+    if (!(mp = mh_folder_select_and_chdir_for_scan(mhf, msgs)))
+        die("%s", mh_folder_get_err_string(mhf));
 
     ontty = isatty (fileno (stdout));
 
@@ -328,13 +298,7 @@ main (int argc, char **argv)
 	     * Check if message is in any sequence given
 	     * by Unseen-Sequence profile entry.
 	     */
-	    unseen = false;
-	    for (i = 0; i < num_unseen_seq; i++) {
-		if (in_sequence(mp, ivector_at (seqnum, i), msgnum)) {
-		    unseen = true;
-		    break;
-		}
-	    }
+	    unseen = mh_folder_message_is_unseen_for_scan(mhf, msgnum);
 
 	    switch (state = scan (in, msgnum, 0, nfs, width,
 			msgnum == mp->curmsg, unseen,
@@ -361,8 +325,7 @@ main (int argc, char **argv)
     }
     charstring_free (scanl);
 
-    ivector_free (seqnum);
-    folder_free (mp);	/* free folder/message structure */
+    mh_folder_close (mhf);
     if (clearflag)
 	nmh_clear_screen ();
 

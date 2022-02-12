@@ -246,11 +246,10 @@ main(int argc, char **argv)
      * all the sequences defined there.
      */
     if (svector_size (sequencesToDo) == 0) {
+        // TODO(epg): How many times is this duplicated?
 	if ((cp = context_find(usequence)) && *cp) {
-	    char **ap, *dp;
-
-	    dp = mh_xstrdup(cp);
-	    ap = brkstring (dp, " ", "\n");
+	    char *const dp = mh_xstrdup(cp);
+	    char *const *ap = brkstring (dp, " ", "\n");
 	    for (; ap && *ap; ap++)
 		svector_push_back (sequencesToDo, *ap);
 	} else {

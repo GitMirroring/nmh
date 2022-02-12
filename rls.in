@@ -1,0 +1,2 @@
+#!/bin/sh
+CARGO_TARGET_DIR='@CARGO_TARGET_DIR@' exec '@RLS@' "$@"

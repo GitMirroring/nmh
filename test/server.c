@@ -59,7 +59,7 @@ serve(const char *pidfn, const char *port)
 
 	/*
 	 * If there is a pid file already around, kill the previously running
-	 * fakesmtp process.  Hopefully this will reduce the race conditions
+	 * server process.  Hopefully this will reduce the race conditions
 	 * that crop up when running the test suite.
 	 */
 

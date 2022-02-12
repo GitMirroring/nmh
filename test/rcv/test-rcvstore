@@ -63,7 +63,7 @@ cat >$expected <<EOF
 rcvstore: empty file
 EOF
 
-run_prog $rcvstore </dev/null >$actual 2>&1
+run_prog $rcvstore >$actual 2>&1
 check $expected $actual
 
 # check with no switches

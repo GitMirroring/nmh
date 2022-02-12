@@ -29,10 +29,10 @@ static char ansbuf[BUFSIZ];
  * getans, but with readline support
  */
 
-char **
+char *const *
 read_switch_multiword_via_readline(char *prompt, struct swit *ansp)
 {
-    char *ans, **cpp;
+    char *ans;
 
     initialize_readline();
     rl_cmds = ansp;
@@ -57,7 +57,7 @@ read_switch_multiword_via_readline(char *prompt, struct swit *ansp)
 	ansbuf[sizeof(ansbuf) - 1] = '\0';
         free(ans);
 
-	cpp = brkstring(ansbuf, " ", NULL);
+	char *const *cpp = brkstring(ansbuf, " ", NULL);
 	switch (smatch(*cpp, ansp)) {
 	    case AMBIGSW:
 		ambigsw(*cpp, ansp);
@@ -93,7 +93,7 @@ static char *
 nmh_command_generator(const char *text, int state)
 {
     static int list_index, len;
-    char *name, *p;
+    char *name;
     char buf[256];
 
     if (!state) {
@@ -105,7 +105,7 @@ nmh_command_generator(const char *text, int state)
 	list_index++;
 	strncpy(buf, name, sizeof(buf));
 	buf[sizeof(buf) - 1] = '\0';
-	p = *brkstring(buf, " ", NULL);
+	const char *p = *brkstring(buf, " ", NULL);
 	if (strncmp(p, text, len) == 0)
             return mh_xstrdup(p);
     }

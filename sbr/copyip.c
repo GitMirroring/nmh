@@ -9,8 +9,8 @@
 #include "copyip.h"
 
 
-char **
-copyip (char **p, char **q, int len_q)
+char const *const *
+copyip (char const *const *p, char const **q, int len_q)
 {
     while (*p && --len_q > 0)
 	*q++ = *p++;

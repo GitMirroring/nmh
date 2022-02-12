@@ -386,14 +386,15 @@ try_it_again:
     strncpy (drft, buildsw ? m_maildir ("reply")
              : m_draft (dfolder, NULL, NOUSE, &isdf), sizeof(drft) - 1);
 
+    // TODO(epg): Duplicated from comp.
     /* Check if a draft exists */
     if (!buildsw && stat (drft, &st) != NOTOK) {
 	printf ("Draft \"%s\" exists (%ld bytes).", drft, (long) st.st_size);
 	for (i = LISTDSW; i != YESW;) {
-	    if (!(argp = read_switch_multiword ("\nDisposition? ",
-						isdf ? aqrnl : aqrl)))
+            char *const *words = read_switch_multiword ("\nDisposition? ", isdf ? aqrnl : aqrl);
+	    if (words == NULL)
 		done (1);
-	    switch (i = smatch (*argp, isdf ? aqrnl : aqrl)) {
+	    switch (i = smatch (*words, isdf ? aqrnl : aqrl)) {
 		case NOSW: 
 		    done (0);
 		case NEWSW: 
@@ -402,10 +403,10 @@ try_it_again:
 		case YESW: 
 		    break;
 		case LISTDSW: 
-		    showfile (++argp, drft);
+		    showfile (++words, drft);
 		    break;
 		case REFILSW: 
-		    if (refile (++argp, drft) == 0)
+		    if (refile (++words, drft) == 0)
 			i = YESW;
 		    break;
 		default: 

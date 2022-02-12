@@ -1016,7 +1016,7 @@ clobber_check (char *original_file, mhstoreinfo_t info)
             { "no", 0, NMH_NO },
             { "rename", 0, NMH_RENAME },
             { NULL, 0, 0 } };
-          char **ans;
+          char *const *ans;
 
           if (isatty (fileno (stdin))) {
             char *prompt =

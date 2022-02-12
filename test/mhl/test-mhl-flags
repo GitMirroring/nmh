@@ -37,11 +37,11 @@ check_exit '-eq 1' "$mhl" -volume 42 -issue 0
 check_exit '-eq 1' "$mhl" -volume
 check_exit '-eq 1' "$mhl" -forwall -volume 0
 check_exit '-eq 0' "$mhl" -dashstuffing -nodashstuffing \
-    -forwall </dev/null
+    -forwall
 check_exit '-eq 0' "$mhl" -forwall -digest foo \
-    -bell -length 1 -width 1 </dev/null
+    -bell -length 1 -width 1
 check_exit '-eq 0' "$mhl" -forwall -digest foo \
-    -nobell -volume 1 -clear </dev/null
+    -nobell -volume 1 -clear
 
 expected="$MH_TEST_DIR/$$.expected"
 actual="$MH_TEST_DIR/$$.actual"

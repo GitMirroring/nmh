@@ -32,6 +32,7 @@
 #include "sbr/utils.h"
 #include "sbr/m_maildir.h"
 #include "sbr/globals.h"
+#include "h/managed_folders.h"
 
 #define MARK_SWITCHES \
     X("add", 0, ADDSW) \
@@ -178,6 +179,8 @@ main (int argc, char **argv)
             app_msgarg(&msgs, cp);
     }
 
+    // TODO `mark -list` is the default and ignores `-zero`, meaning `mark
+    // -zero` lists sequences.  That's nonsense:  reject the -zero switch.
     /*
      * If we haven't specified -add, -delete, or -list,
      * then use -add if a sequence was specified, else
@@ -196,6 +199,51 @@ main (int argc, char **argv)
 	app_msgarg(&msgs, listsw ? "all" :"cur");
     if (!folder)
 	folder = getfolder (1);
+
+    {
+        mh_managed_folders *mmfs;
+        if (!mh_managed_folders_open(&mmfs))
+            die("%s", mh_managed_folders_get_err_string(mmfs));
+	mh_managed_folder *const mmf = mh_managed_folder_lookup(mmfs, folder, strlen(folder));
+        if (mmf != NULL) {
+            if (publicsw > 0)
+                die("unsupported switches for mark on managed folder");
+            mh_folder_manager_client *const mfmc = mh_folder_manager_connect(mmf);
+	    if (listsw) {
+		if (addsw || deletesw || zerosw)
+		    die("-list not allowed with -add | -delete | -zero");
+		struct msgs_array msgs = { 0, 0, NULL };
+		app_msgarg(&msgs, "first");
+		int const need_unseen = 1;
+		if (!mh_folder_manager_pick(mfmc, folder, msgs, need_unseen))
+		    die("%s", mh_managed_folders_get_err_string(mmfs));
+	    } else if (addsw) {
+		if (zerosw) {
+		    if (!mh_folder_manager_mark_replace(mfmc, folder, msgs, seqs))
+			die("%s", mh_managed_folders_get_err_string(mmfs));
+		} else {
+		    if (!mh_folder_manager_mark_add(mfmc, folder, msgs, seqs))
+			die("%s", mh_managed_folders_get_err_string(mmfs));
+		}
+            } else if (deletesw) {
+		if (zerosw) {
+		    // TODO mark -zero -del is always nonsensical; error unconditionally.
+		    die("-zero -delete not managed folder:  use mark -seq [seq] -del all");
+		}
+                if (!mh_folder_manager_mark_del(mfmc, folder, msgs, seqs))
+		    die("%s", mh_managed_folders_get_err_string(mmfs));
+            }
+            if (!mh_folder_manager_close(mfmc))
+                die("%s", mh_managed_folders_get_err_string(mmfs));
+	    if (listsw) {
+		// Folder manager has updated .mh_sequences:  proceed below to list.
+	    } else {
+		done (0);
+		return 1;
+	    }
+        }
+    }
+
     maildir = m_maildir (folder);
 
     if (chdir (maildir) == NOTOK)

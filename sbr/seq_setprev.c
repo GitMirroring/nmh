@@ -22,25 +22,25 @@
  */
 
 void
-seq_setprev (struct msgs *mp)
+seq_setprev (struct msgs *const mp)
 {
-    char **ap, *cp, *dp;
-
     /*
      * Get the list of sequences for Previous-Sequence
      * and split them.
      */
-    if (!(cp = context_find(psequence)))
+    const char *const maybe_previous_sequences = context_find(psequence);
+    if (maybe_previous_sequences == NULL)
         return;
-    dp = mh_xstrdup(cp);
-    if (!(ap = brkstring(dp, " ", "\n")) || !*ap) {
-        free(dp);
+    char *const previous_sequences = mh_xstrdup(maybe_previous_sequences);
+    char *const *broken = brkstring(previous_sequences, " ", "\n");
+    if (broken == NULL || *broken == NULL) {
+        free(previous_sequences);
         return;
     }
 
     /* Now add all SELECTED messages to each sequence */
-    for (; *ap; ap++)
-	seq_addsel (mp, *ap, -1, 1);
+    for (; *broken; broken++)
+	seq_addsel (mp, *broken, -1, 1);
 
-    free (dp);
+    free (previous_sequences);
 }

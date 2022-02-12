@@ -1,6 +1,7 @@
 # Common helper routines for test shell scripts -- to be sourced by them
 # @configure_input@
 
+exec < /dev/null
 
 #### The following variables are set by "make check".  Ensure
 #### that they are set here so that individual tests can be run
@@ -196,6 +197,16 @@ prepare_space() {
   sed 's/'"`printf '\\302\\240'`"'/ /g'
 }
 
+#### fail increments the global variable "failed" and return non-zero.
+#### Any parameters are passed to echo.
+fail() {
+    if [ x"$1" != x ]; then
+        echo "$@"
+    fi
+    failed=`expr ${failed:-0} + 1`
+    false
+}
+
 #### check() requires two arguments, each the name of a file to be
 #### diff'ed.
 #### If the contents are same, the second file is removed.  If different,
@@ -239,10 +250,7 @@ check() {
         #### POSIX diff should support -c.
         diff -c "$first" "$second" || true
         echo
-        echo "$0: $label failed, outputs are in $first and $second."
-        failed=`expr ${failed:-0} + 1`
-        #### Set return status of the function.
-        [ $failed -eq 0 ]
+        fail "$0: $label failed, outputs are in $first and $second."
     fi
 }
 
@@ -348,6 +356,7 @@ cleanup() {
     #### cd to $MH_TEST_DIR before trying to remove its Mail
     #### subdirectory.  rm on Solaris won't remove it if it's in the
     #### path of the current working directory.
+    # TODO multi-profile?
     test -z "$MH_TEST_NOCLEANUP" && (cd "$MH_TEST_DIR" && rm -rf "$MH_TEST_DIR"/Mail)
 
     #### Report test name if set, which indicates failure.
@@ -371,6 +380,7 @@ cleanup() {
 
 #### Function to set the test name, and whatever the future brings.
 start_test() {
+    [ -n "$MH_TEST_VERBOSE" ] && echo "START TEST $1"
     #### run_test disables exit on non-zero status, but does increment
     #### failed.  Don't overwrite nmh_tests_testname if there was a
     #### failure; remember the first test that failed.
@@ -385,14 +395,21 @@ finish_test() {
     [ ${failed:-0} -eq 0 ]  &&  unset nmh_tests_testname
 }
 
-setup_test ()
+set_mh_profile()
+{
+    profile="$1"
+    MH="${MH_TEST_DIR}/$profile/.mh_profile"
+    MHMTSCONF="${MH_INST_DIR}${nmhetcdir}/mts.conf"
+    MHTMPDIR="$MH_TEST_DIR/$profile"
+    MH_LIBEXEC_DIR="${MH_INST_DIR}${nmhlibexecdir}"
+    export MH MHMTSCONF MHTMPDIR MH_LIBEXEC_DIR
+}
+
+setup_test_without_data ()
 {
   set -e
-
-  MH="${MH_TEST_DIR}/Mail/.mh_profile"
-  MHMTSCONF="${MH_INST_DIR}${nmhetcdir}/mts.conf"
-  MH_LIBEXEC_DIR="${MH_INST_DIR}${nmhlibexecdir}"
-  export MH MHMTSCONF MH_LIBEXEC_DIR
+  set_mh_profile "$1"
+  profiles="$profiles $profile"
 
   #
   # Only install once
@@ -401,8 +418,7 @@ setup_test ()
     :
   else
     (cd "${MH_OBJ_DIR}" &&
-      make DESTDIR="${MH_INST_DIR}" SETGID_MAIL= install) ||
-      exit 1
+      make DESTDIR="${MH_INST_DIR}" SETGID_MAIL= install)
 
     #### Don't test with sendmail because it would really send the
     #### mail.  If configured to use sendmail, change to smtp instead
@@ -412,11 +428,12 @@ setup_test ()
     #### test-slocal needs to look at the original mts.conf, so save it.
     mv -f "${MHMTSCONF}" "${MHMTSCONF}.old"
     sed -e 's/mts: *.*/mts: smtp/' \
-        -e "s%mmdfldir: *.*%mmdfldir: ${MH_TEST_DIR}/Mail%" \
+        -e "s%mmdfldir: *.*%mmdfldir: ${MH_TEST_DIR}/$1%" \
         -e 's%mmdflfil: *.*%mmdflfil: maildrop%' \
         "${MHMTSCONF}.old" >"${MHMTSCONF}"
   fi
 
+  # TODO we prepend it again for every new profile...
   #### On Solaris, must set PATH after the install!
   PATH="${MH_INST_DIR}${bindir}:${PATH}"
   export PATH
@@ -424,10 +441,12 @@ setup_test ()
   # clean old test data on exit
   trap cleanup 0
 
-  # setup test data
-  mkdir -p "$MH_TEST_DIR/Mail" || exit 1
-  cat > "$MH" <<EOF || exit 1
-Path: ${MH_TEST_DIR}/Mail
+  # But crashes happen; cleanup here too.
+  rm -rf "$MH_TEST_DIR/$profile"
+
+  mkdir -p "$MH_TEST_DIR/$1"
+  cat > "$MH" <<EOF
+Path: ${MH_TEST_DIR}/$1
 buildmimeproc: ${MH_INST_DIR}${bindir}/mhbuild
 fileproc: ${MH_INST_DIR}${bindir}/refile
 libexecdir: ${MH_LIBEXEC_DIR}
@@ -453,18 +472,23 @@ EOF
     #### installation.
     #### posh doesn't like "${MH_INST_DIR}${nmhetcdir}"/*, so cd to
     #### the directory and provide an argument without quotes to cp.
-    (cd "${MH_INST_DIR}${nmhetcdir}/"  &&  cp * "${MH_TEST_DIR}/Mail")
+    (cd "${MH_INST_DIR}${nmhetcdir}/"  &&  cp * "${MH_TEST_DIR}/$1")
   fi
+}
+
+setup_test_data ()
+{
+  set -e
 
   folder -create +inbox > /dev/null
   #### Suppress warnings about a new version.
   #### mhparam version includes the nmh- prefix, so be consistent with that.
-  printf 'Version: nmh-%s\n' "${MH_VERSION}" >> "${MH_TEST_DIR}"/Mail/context
+  printf 'Version: nmh-%s\n' "${MH_VERSION}" >> "${MH_TEST_DIR}/$1/context"
 
   # create 10 basic messages
   for i in 1 2 3 4 5 6 7 8 9 10;
   do
-    cat > $MH_TEST_DIR/Mail/inbox/$i <<EOF || exit 1
+    cat > "$MH_TEST_DIR/$1/inbox/$i" <<EOF || exit 1
 From: Test$i <test$i@example.com>
 To: Some User <user@example.com>
 Date: Fri, 29 Sep 2006 00:00:00
@@ -474,4 +498,52 @@ Subject: Testing message $i
 This is message number $i
 EOF
   done
+}
+
+setup_test ()
+{
+  set -e
+
+  setup_test_without_data Mail
+  setup_test_data Mail
+}
+
+imap_skip_if_disabled() { [ '@EXPERIMENTAL_IMAP@' = 'yes' ] || test_skip 'experimental IMAP folder manager disabled'; }
+
+### Start fakeinetd.
+### All arguments are passed as-is to fakeinetd.
+### If successul, returns 0 and sets parameters fakeinetd_pid and fakeinetd_port.
+start_fakeinetd() {
+    fakeinetd_pid_port=$("$MH_OBJ_DIR/test/fakeinetd" "$@") || return
+    set -- $fakeinetd_pid_port
+    unset fakeinetd_pid_port
+    [ $# -eq 2 ] || return
+    fakeinetd_pid=$1
+    fakeinetd_port=$2
+}
+
+# TODO autoconf
+STUNNEL=stunnel
+
+### Start stunnel under fakeinetd.
+### start_stunnel NAME EXEC
+### See start_fakeinetd above.
+start_stunnel() {
+    cat > "$MH_TEST_DIR/$1.stunnel.cf" <<EOF
+foreground = yes
+output = ${MH_TEST_STUNNEL_OUTPUT:-/dev/null}
+syslog = no
+cert = $MH_OBJ_DIR/fake.pem
+key = $MH_OBJ_DIR/fake.pem
+exec = $2
+EOF
+    if [ -n "$MH_TEST_STUNNEL_DEBUG" ]; then
+        echo "debug = $MH_TEST_STUNNEL_DEBUG" >> "$MH_TEST_DIR/$1.stunnel.cf"
+    fi
+    cat > "$MH_TEST_DIR/$1.stunnel.sh" <<EOF
+#!/bin/sh
+exec $STUNNEL "$MH_TEST_DIR/$1.stunnel.cf" 2> ${MH_TEST_STUNNEL_OUTPUT:-/dev/null}
+EOF
+    chmod 755 "$MH_TEST_DIR/$1.stunnel.sh"
+    start_fakeinetd "$MH_TEST_DIR/$1.stunnel.sh"
 }

@@ -4,4 +4,4 @@
  * COPYRIGHT file in the root directory of the nmh distribution for
  * complete copyright information. */
 
-int showfile(char **, char *);
+int showfile(char *const *, char *);

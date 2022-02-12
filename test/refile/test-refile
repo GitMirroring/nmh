@@ -212,7 +212,7 @@ fi
 
 # test folder creation when stdin is not a tty
 start_test "folder creation when stdin is not a tty"
-refile first +newfolder </dev/null
+refile first +newfolder
 run_test 'folders -noheader' \
 'inbox+     has 4 messages  (4- 8).
 newfolder  has 1 message   (1- 1).

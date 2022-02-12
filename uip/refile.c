@@ -37,6 +37,7 @@
 #include "sbr/m_mktemp.h"
 #include <fcntl.h>
 #include "sbr/globals.h"
+#include "h/managed_folders.h"
 
 #define REFILE_SWITCHES \
     X("draft", 0, DRAFTSW) \
@@ -83,11 +84,12 @@ static void copy_seqs (struct msgs *, int, struct msgs *, int);
 int
 main (int argc, char **argv)
 {
+    bool draft = false;
     bool linkf = false;
     bool preserve = false;
     bool retainseqs = false;
     int filep = 0;
-    int foldp = 0, isdf = 0;
+    int foldp = 0;
     bool unlink_msgs = false;
     int i, msgnum;
     char *cp, *folder = NULL, buf[BUFSIZ];
@@ -160,12 +162,14 @@ main (int argc, char **argv)
 		folder = path (*cp == '+' || *cp == '@' ? cp + 1 : cp,
 			       *cp != '@' ? TFOLDER : TSUBCWF);
 		continue;
-	    case DRAFTSW:
+	    case DRAFTSW: {
 		if (filep > NFOLDERS)
 		    die("only %d files allowed!", NFOLDERS);
-		isdf = 0;
+                draft = true;
+		int isdf = 0;
 		files[filep++] = mh_xstrdup(m_draft(NULL, NULL, 1, &isdf));
 		continue;
+            }
 	    case FILESW:
 		if (filep > NFOLDERS)
 		    die("only %d files allowed!", NFOLDERS);
@@ -197,6 +201,45 @@ main (int argc, char **argv)
     if (foldp == 0)
 	die("no folder specified");
 
+    mh_managed_folders *mmfs;
+    if (!mh_managed_folders_open(&mmfs))
+        die("%s", mh_managed_folders_get_err_string(mmfs));
+    mh_managed_folder **const mmf = mh_xmalloc(foldp * sizeof *mmf);
+    *mmf = mh_managed_folder_lookup(mmfs, folders[0].f_name, strlen(folders[0].f_name));
+    if (*mmf != NULL) {
+        if (foldp > 1)
+            die("TODO multiple destination folders not yet supported");
+        if (draft || retainseqs)
+            die("TODO flags not yet supported");
+        if (preserve)
+            die("-preserve not supported by managed folder");
+        if (unlink_msgs)
+            die("-unlink not supported by managed folder");
+        mh_folder_manager_client *mfmc;
+        if (filep > 0) {
+            if (filep > 1)
+                die("TODO multiple files not yet supported");
+            mfmc = mh_folder_manager_connect(*mmf);
+            if (!mh_folder_manager_refile_file(mfmc, files[0], folders[0].f_name))
+                die("%s", mh_managed_folders_get_err_string(mmfs));
+            /* If -nolink, then "remove" files */
+            if (!linkf)
+                remove_files (filep, filevec);
+        } else {
+            if (linkf)
+                die("TODO -link not yet supported for folder-to-folder refile");
+            if (mh_managed_folder_lookup(mmfs, folder, strlen(folder)) != *mmf)
+                die("TODO refile only supported on one folder manager for now");
+            mfmc = mh_folder_manager_connect(*mmf);
+            if (!mh_folder_manager_refile_move(mfmc, folder, msgs, folders[0].f_name))
+                die("%s", mh_managed_folders_get_err_string(mmfs));
+        }
+        if (!mh_folder_manager_close(mfmc))
+            die("TODO mh_folder_manager_close");
+        done (0);
+        return 1;
+    }
+
     /*
      * We are refiling a file to the folders
      */
@@ -217,6 +260,7 @@ main (int argc, char **argv)
 	app_msgarg(&msgs, "cur");
     if (!folder)
 	folder = getfolder (1);
+
     strncpy (maildir, m_maildir (folder), sizeof(maildir) - 1);
 
     if (chdir (maildir) == NOTOK)

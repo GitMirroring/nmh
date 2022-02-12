@@ -96,7 +96,7 @@ struct mh_oauth_service_info {
     char *scope;
 };
 
-int mh_oauth_do_xoauth(const char *user, const char *svc,
+void mh_oauth_do_xoauth(const char *user, const char *svc,
     unsigned char **oauth_res, size_t *oauth_res_len, FILE *log);
 bool mh_oauth_new(mh_oauth_ctx **ctx, const char *svc_name);
 void mh_oauth_free(mh_oauth_ctx *ctx);

@@ -1,0 +1,255 @@
+#!/bin/sh
+
+testname=${0#$srcdir/}
+
+if test -z "$MH_OBJ_DIR"; then
+    srcdir=`dirname "$0"`/../..
+    MH_OBJ_DIR=`cd "$srcdir" && pwd`; export MH_OBJ_DIR
+fi
+
+. "$MH_OBJ_DIR/test/common.sh"
+
+imap_skip_if_disabled
+
+setup_test_without_data Mail
+
+rm -rf "$MH_TEST_DIR/panda"
+
+imap_cleanup() {
+    #### Save exit status to use as status for this program.
+    status=$?
+    set +e
+
+    [ -n "$imapd_pid" ] && kill $imapd_pid
+    "$MH_OBJ_DIR/target/debug/mhimap" imap shutdown
+
+    # TODO have cleanup allow additional cleanup registration?
+    #  Or just allow it to accept status as argument.
+    (exit $status)
+    cleanup
+}
+trap imap_cleanup 0
+
+covdir="$MH_OBJ_DIR/covdata/${MH_COVERAGE_PROFILE:-default}/$testname"
+install -d "$covdir"
+export LLVM_PROFILE_FILE="$covdir/Mail-%m.profraw"
+
+start_fakeinetd env "HOME=$MH_TEST_DIR/panda" "$PANDA_IMAPD"
+imapd_pid=$fakeinetd_pid
+
+cat >> "$MH" <<EOF
+Unseen-Sequence: unseen
+Managed-Folders: imap
+imap-manager: $MH_OBJ_DIR/target/debug/imap-folder-manager
+imap-socket: $MH_TEST_DIR/Mail/imap.d/socket
+imap-db: $MH_TEST_DIR/Mail/imap.d
+imap-host: 127.0.0.1
+imap-port: $fakeinetd_port
+imap-auth: PREAUTH
+imap-tls: don't protect my data i know what i'm doing
+imap-mailbox-root: test/
+EOF
+if [ -n "$MH_TEST_IMAP_LOG_LEVEL" ]; then
+    echo "imap-log-level: $MH_TEST_IMAP_LOG_LEVEL" >> "$MH"
+    echo "imap-log-$MH_TEST_IMAP_LOG_LEVEL-to: $MH_TEST_DIR/Mail/imap.d/log.$MH_TEST_IMAP_LOG_LEVEL" >> "$MH"
+fi
+
+mkdir "$MH_TEST_DIR/panda"
+mkdir "$MH_TEST_DIR/panda/test"
+
+# TODO duplicated with test-inc
+message_count=9
+arith_val=1
+(
+    cat > $MH_TEST_DIR/panda/test/fold <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+X-IMAPbase: 1603585238 $message_count testseq
+Status: RO
+X-Status: 
+X-Keywords:          
+X-UID: $arith_val
+
+body
+EOF
+    while [ $arith_val -le $message_count ]; do
+        arith_eval $arith_val + 1
+        cat <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+Status: O
+X-Status: 
+X-Keywords:          
+X-UID: $arith_val
+
+body
+EOF
+    done
+) > $MH_TEST_DIR/panda/test/fold
+
+check_exit '-eq 0' inc +imap
+find . -name stderr
+
+cat > "$MHTMPDIR/imap/fold/.mh_sequences" <<EOF
+cur: 5
+odds: 1 3 5 7 9
+evens: 2 4 6 8
+EOF
+
+# create folder with 9 messages
+# sequences evens and odds
+
+expected="$MH_TEST_DIR/$$.expected"
+actual="$MH_TEST_DIR/$$.actual"
+
+# TODO use pick(1) after its folder-managerized
+pick() {
+    run_prog scan +imap/fold -format '%(msg)' "$@" || return $?
+}
+
+specs() {
+    st=0
+    case $2 in
+        pick)
+            printf '%d\n' $3 > "$expected"
+            pick $1 > "$actual" || st=$?
+            check "$expected" "$actual" || (cat "$MHTMPDIR/imap.d/stderr"; fail "pick $1 exited $st")
+            ;;
+        fail)
+            printf 'scan: %s\n' "$3" > "$expected"
+            pick $1 > "$actual" 2>&1 || st=$?
+            check "$expected" "$actual" || (cat "$MHTMPDIR/imap.d/stderr"; fail "pick $1 exited $st")
+            [ $st -ne 0 ] || fail "pick $1 exited 0"
+            ;;
+    esac
+}
+
+start_test 'all and first-last'
+specs 'all'		pick	'1 2 3 4 5 6 7 8 9'
+specs 'first-last'	pick	'1 2 3 4 5 6 7 8 9'
+
+start_test 'first'
+specs 'first'		pick 	'1'
+specs 'first-5'		pick	'1 2 3 4 5'
+specs 'first:5'		pick	'1 2 3 4 5'
+specs 'first=5'		pick	'5'
+
+start_test 'last'
+specs 'last'		pick	'9'
+specs 'last=4'		pick	'6'
+specs 'last:2'		pick	'8 9'
+specs 'last:40'		pick	'1 2 3 4 5 6 7 8 9'
+specs 'last=40'		fail	'no such message'
+
+start_test 'cur'
+specs 'cur'		pick	'5'
+#specs 'cur-7'		pick	'5 6 7'
+specs 'next'		pick	'6'
+specs 'next:3'		pick	'6 7 8'
+specs 'next=3'		pick	'8'
+specs 'prev'		pick	'4'
+specs 'prev-7'		pick	'4 5 6 7'
+specs 'prev:3'		pick	'2 3 4'
+specs 'prev=3'		pick	'2'
+#specs 'cur-last'	pick	'5 6 7 8 9'
+
+start_test 'whole sequences'
+specs 'evens'		pick	'2 4 6 8'
+specs 'odds'		pick	'1 3 5 7 9'
+
+start_test 'seq:first and seq:last'
+specs 'evens:first'	pick	'2'
+specs 'evens:last'	pick	'8'
+specs 'odds:first'	pick	'1'
+specs 'odds:last'	pick	'9'
+
+start_test 'seq:N seq:-N seq=N seq=-N'
+specs 'evens:3'		pick	'2 4 6'
+specs 'evens:-3'	pick	'4 6 8'
+specs 'evens=3'		pick	'6'
+specs 'evens=-3'	pick	'4'
+
+start_test 'sequence:next/prev when cur is set'
+specs 'evens:next'	pick	'6'
+specs 'odds:next'	pick	'7'
+specs 'evens:prev'	pick	'4'
+specs 'odds:prev'	pick	'3'
+
+# TODO not handling where cur is set to a message that doesn't exist, which is a case I encounter every day:
+# show last; rmm; prev
+start_test 'next/prev when cur is not set'
+run_prog mark -del -seq cur
+specs 'evens:next'	pick	'2'
+specs 'evens:prev'	pick	'8'
+specs 'odds:next'	pick	'1'
+specs 'odds:prev'	pick	'9'
+specs 'cur'		fail	'no cur message'
+specs 'next'		pick	'1'
+specs 'prev'		fail	'no prev message'
+
+start_test 'message numbers'
+specs '1'		pick	'1'
+specs '3-5'		pick	'3 4 5'
+# TODO
+#specs '1:3'		pick	'1 2 3'
+#specs '1=3'		pick	'3'
+
+start_test 'skip db entries with MessageCursor::get'
+specs '1 3'		pick	'1 3'
+
+# Now, test some cases with multiple overlapping specs.
+# TODO need many more, exercising various code paths
+# - Accumulate-only covered by 'next' tests above
+# - last-only covered by 'last' tests above
+
+start_test 'ignore specs before "all"'
+specs '1 5 all'		pick	'1 2 3 4 5 6 7 8 9'
+
+################################################################################
+# error cases
+
+start_test 'convert_spec delimeter errors '
+specs '1--3'		fail	'bad message list 1--3'
+specs '1::3'		fail	'bad message list 1::3'
+specs '1==3'		fail	'bad message list 1==3'
+specs '1:=3'		fail	'bad message list 1:=3'
+specs '1=:3'		fail	'bad message list 1=:3'
+
+start_test 'bad sequence spec'
+specs 'evens:derp'	fail	'bad message list evens:derp'
+specs 'evens=derp'	fail	'bad message list evens=derp'
+
+start_test 'message out of range'
+specs '17'		fail	'no messages match specification'
+
+start_test 'prev when cur is first'
+# TODO we panic rather than show error message in this case
+run_prog mark -zero -seq cur 1
+specs 'prev'		fail	'no prev message'
+
+start_test 'next when cur is last'
+run_prog mark -zero -seq cur 9
+# TODO should be 'no next message'?
+specs 'next'		fail	'no messages match specification'
+
+# TODO this is a todo! panic
+#run_prog mark -zero -seq cur 5
+#specs 'prev-3'		fail	'bad message list prev-3'
+
+# TODO we panic rather than show error message in these two
+#specs 'cur:cur:cur'	fail	'bad message list cur:cur:cur'
+# for 1-1-1 case nmh commands say "illegal argument delimiter: `-'(055)" but why the difference?
+#specs '1-1-1'		fail	'bad message list 1-1-1'
+
+start_test 'process same message only once'
+# Without careful handling of prev, we attempt to delete it twice!  once for '4' once for 'prev'.
+# Currently we get it right because we uniquify all (msgnum, UID) pair by putting them into BTreeMap.
+run_prog mark -zero -seq cur 5
+run_prog rmm -unlink 4 prev
+
+finish_test
+exit $failed

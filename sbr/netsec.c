@@ -47,8 +47,12 @@ static SSL_CTX *sslctx = NULL;		/* SSL Context */
 
 #endif /* TLS_SUPPORT */
 
+// TODO Blowing this up to support very large lines in ESEARCH responses on
+//  large mailboxes, but really we need to allow reading of partial lines, so
+//  imap-folder-manager can keep asking for a line, accepting and processing
+//  part of a line if that's all it gets, until it finally gets the CRLF.
 /* I'm going to hardcode this for now; maybe make it adjustable later? */
-#define NETSEC_BUFSIZE 65536
+#define NETSEC_BUFSIZE 33554432
 
 /*
  * Our context structure, which holds all of the relevant information
@@ -415,7 +419,7 @@ netsec_read(netsec_context *nsc, void *buffer, size_t size, char **errstr)
 	nsc->ns_inbuflen -= size;
     }
 
-    return OK;
+    return retlen;
 }
 
 /*
@@ -482,7 +486,7 @@ retry:
      * buffer, return an error.
      */
 
-    if (count >= nsc->ns_inbufsize / 2) {
+    if (count >= nsc->ns_inbufsize) {
 	netsec_err(errstr, "Unable to find a line terminator after %zu bytes",
 		   count);
 	return NULL;
@@ -1110,7 +1114,7 @@ netsec_set_sasl_params(netsec_context *nsc, const char *service,
  * library when asked.
  */
 
-int
+static int
 netsec_get_user(void *context, int id, const char **result,
 		    unsigned int *len)
 {
@@ -1213,10 +1217,9 @@ netsec_negotiate_sasl(netsec_context *nsc, const char *mechlist, char **errstr)
      */
 
     if (nsc->sasl_mech) {
-	char **str, *mlist = getcpy(mechlist);
+	char *mlist = getcpy(mechlist);
+	char *const *const str = brkstring(mlist, " ", NULL);
 	int i;
-
-	str = brkstring(mlist, " ", NULL);
 
 	for (i = 0; str[i] != NULL; i++) {
 	    if (strcasecmp(nsc->sasl_mech, str[i]) == 0) {
@@ -1256,16 +1259,12 @@ netsec_negotiate_sasl(netsec_context *nsc, const char *mechlist, char **errstr)
 
 	nsc->sasl_chosen_mech = mh_xstrdup(nsc->sasl_mech);
 
-	if (mh_oauth_do_xoauth(nsc->ns_userid, nsc->oauth_service,
-			       &xoauth_client_res, &xoauth_client_res_len,
-			       nsc->ns_snoop ? stderr : NULL) != OK) {
-	    netsec_err(errstr, "Internal error: Unable to get OAuth2 "
-		       "bearer token");
-	    return NOTOK;
-	}
+	mh_oauth_do_xoauth(nsc->ns_userid, nsc->oauth_service,
+			   &xoauth_client_res, &xoauth_client_res_len,
+			   nsc->ns_snoop ? stderr : NULL);
 
 	rc = nsc->sasl_proto_cb(NETSEC_SASL_START, xoauth_client_res,
-				xoauth_client_res_len, NULL, 0,
+				xoauth_client_res_len, NULL, NULL,
 				nsc->sasl_proto_context, errstr);
 	free(xoauth_client_res);
 
@@ -1279,7 +1278,7 @@ netsec_negotiate_sasl(netsec_context *nsc, const char *mechlist, char **errstr)
 	 * error.
 	 */
 
-	rc = nsc->sasl_proto_cb(NETSEC_SASL_FINISH, NULL, 0, NULL, 0,
+	rc = nsc->sasl_proto_cb(NETSEC_SASL_FINISH, NULL, 0, NULL, NULL,
 				nsc->sasl_proto_context, errstr);
 
 	if (rc != OK) {
@@ -1290,9 +1289,9 @@ netsec_negotiate_sasl(netsec_context *nsc, const char *mechlist, char **errstr)
 	     * NOT get a success message at this point.
 	     */
 	    free(*errstr);
-	    nsc->sasl_proto_cb(NETSEC_SASL_WRITE, NULL, 0, NULL, 0,
+	    nsc->sasl_proto_cb(NETSEC_SASL_WRITE, NULL, 0, NULL, NULL,
 			       nsc->sasl_proto_context, NULL);
-	    rc = nsc->sasl_proto_cb(NETSEC_SASL_FINISH, NULL, 0, NULL, 0,
+	    rc = nsc->sasl_proto_cb(NETSEC_SASL_FINISH, NULL, 0, NULL, NULL,
 				    nsc->sasl_proto_context, errstr);
 	    if (rc == 0) {
 		netsec_err(errstr, "Unexpected success after OAuth failure!");
@@ -1374,7 +1373,7 @@ netsec_negotiate_sasl(netsec_context *nsc, const char *mechlist, char **errstr)
     if (nsc->ns_snoop)
 	fprintf(stderr, "Chosen sasl mechanism: %s\n", chosen_mech);
 
-    if (nsc->sasl_proto_cb(NETSEC_SASL_START, saslbuf, saslbuflen, NULL, 0,
+    if (nsc->sasl_proto_cb(NETSEC_SASL_START, saslbuf, saslbuflen, NULL, NULL,
 			   nsc->sasl_proto_context, errstr) != OK)
 	return NOTOK;
 
@@ -1390,7 +1389,7 @@ netsec_negotiate_sasl(netsec_context *nsc, const char *mechlist, char **errstr)
 
 	if (nsc->sasl_proto_cb(NETSEC_SASL_READ, NULL, 0, &outbuf, &outbuflen,
 			       nsc->sasl_proto_context, errstr) != OK) {
-	    nsc->sasl_proto_cb(NETSEC_SASL_CANCEL, NULL, 0, NULL, 0,
+	    nsc->sasl_proto_cb(NETSEC_SASL_CANCEL, NULL, 0, NULL, NULL,
 			       nsc->sasl_proto_context, NULL);
 	    return NOTOK;
 	}
@@ -1403,15 +1402,15 @@ netsec_negotiate_sasl(netsec_context *nsc, const char *mechlist, char **errstr)
 	if (rc != SASL_OK && rc != SASL_CONTINUE) {
 	    netsec_err(errstr, "SASL client negotiation failed: %s",
 		       sasl_errdetail(nsc->sasl_conn));
-	    nsc->sasl_proto_cb(NETSEC_SASL_CANCEL, NULL, 0, NULL, 0,
+	    nsc->sasl_proto_cb(NETSEC_SASL_CANCEL, NULL, 0, NULL, NULL,
 			       nsc->sasl_proto_context, NULL);
 	    return NOTOK;
 	}
 
 	if (nsc->sasl_proto_cb(NETSEC_SASL_WRITE, saslbuf, saslbuflen,
-			       NULL, 0, nsc->sasl_proto_context,
+			       NULL, NULL, nsc->sasl_proto_context,
 			       errstr) != OK) {
-	    nsc->sasl_proto_cb(NETSEC_SASL_CANCEL, NULL, 0, NULL, 0,
+	    nsc->sasl_proto_cb(NETSEC_SASL_CANCEL, NULL, 0, NULL, NULL,
 			       nsc->sasl_proto_context, NULL);
 	    return NOTOK;
 	}
@@ -1422,7 +1421,7 @@ netsec_negotiate_sasl(netsec_context *nsc, const char *mechlist, char **errstr)
      * from the server.
      */
 
-    if (nsc->sasl_proto_cb(NETSEC_SASL_FINISH, NULL, 0, NULL, 0,
+    if (nsc->sasl_proto_cb(NETSEC_SASL_FINISH, NULL, 0, NULL, NULL,
 			   nsc->sasl_proto_context, errstr) != OK) {
 	/*
 	 * At this point we can't really send an abort since the SASL dialog

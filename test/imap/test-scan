@@ -1,0 +1,303 @@
+#!/bin/sh
+
+testname=${0#$srcdir/}
+
+if test -z "$MH_OBJ_DIR"; then
+    srcdir=`dirname "$0"`/../..
+    MH_OBJ_DIR=`cd "$srcdir" && pwd`; export MH_OBJ_DIR
+fi
+
+. "$MH_OBJ_DIR/test/common.sh"
+
+imap_skip_if_disabled
+
+setup_test_without_data Mail
+
+rm -rf "$MH_TEST_DIR/panda"
+
+imap_cleanup() {
+    #### Save exit status to use as status for this program.
+    status=$?
+    set +e
+
+    [ -n "$imapd_pid" ] && kill $imapd_pid
+    "$MH_OBJ_DIR/target/debug/mhimap" imap shutdown
+
+    # TODO have cleanup allow additional cleanup registration?
+    #  Or just allow it to accept status as argument.
+    (exit $status)
+    cleanup
+}
+trap imap_cleanup 0
+
+covdir="$MH_OBJ_DIR/covdata/${MH_COVERAGE_PROFILE:-default}/$testname"
+install -d "$covdir"
+export LLVM_PROFILE_FILE="$covdir/Mail-%m.profraw"
+
+start_fakeinetd env "HOME=$MH_TEST_DIR/panda" "$PANDA_IMAPD"
+imapd_pid=$fakeinetd_pid
+
+cat >> "$MH" <<EOF
+Unseen-Sequence: unseen
+Managed-Folders: imap
+imap-manager: $MH_OBJ_DIR/target/debug/imap-folder-manager
+imap-socket: $MH_TEST_DIR/Mail/imap.d/socket
+imap-db: $MH_TEST_DIR/Mail/imap.d
+imap-host: 127.0.0.1
+imap-port: $fakeinetd_port
+imap-auth: PREAUTH
+imap-tls: don't protect my data i know what i'm doing
+imap-mailbox-root: test/
+EOF
+if [ -n "$MH_TEST_IMAP_LOG_LEVEL" ]; then
+    echo "imap-log-level: $MH_TEST_IMAP_LOG_LEVEL" >> "$MH"
+    echo "imap-log-$MH_TEST_IMAP_LOG_LEVEL-to: $MH_TEST_DIR/Mail/imap.d/log.$MH_TEST_IMAP_LOG_LEVEL" >> "$MH"
+fi
+
+mkdir "$MH_TEST_DIR/panda"
+mkdir "$MH_TEST_DIR/panda/test"
+
+expected="$MH_TEST_DIR/$$.expected"
+actual="$MH_TEST_DIR/$$.actual"
+
+# TODO duplicated with test-inc
+removed_message=5
+arith_val=1
+message_count=11
+uid=$arith_val
+cat > $MH_TEST_DIR/panda/test/fold <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+X-IMAPbase: 1603585238 $message_count testseq
+Status: RO
+X-Status: 
+X-Keywords:          
+X-UID: $uid
+
+body
+
+EOF
+echo "   $uid  10/24 me                 <<body >>" > "$expected.scan-all"
+
+while [ $arith_val -lt $message_count ]; do
+    arith_eval $uid + 1
+    uid=$arith_val
+    printf '  %2d  10/24 me                 <<body >>\n' $uid >> "$expected.scan-all"
+    printf '  %2d U 10/24 me                 <<body >>\n' $uid >> "$expected.scan-unseen"
+    cat >> $MH_TEST_DIR/panda/test/fold <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+Status: O
+X-Status: 
+X-Keywords:          
+X-UID: $uid
+
+body
+
+EOF
+    arith_eval $uid + 1
+    uid=$arith_val
+    if [ $uid -ne $removed_message ]; then
+        printf '  %2d U 10/24 me                 <<body >>\n' $uid >> "$expected.scan-unseen"
+        printf '  %2d  10/24 me                 <<body >>\n' $uid >> "$expected.scan-all"
+    fi
+    cat >> $MH_TEST_DIR/panda/test/fold <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+Status: O
+X-Status: 
+X-Keywords:          
+X-UID: $uid
+
+body
+
+EOF
+done
+
+start_test 'inc then remove mesage 5'
+check_exit '-eq 0' inc +imap
+check_exit '-eq 0' rmm -unlink +imap/fold $removed_message
+
+################################################################################
+start_test 'scan all implicitly'
+
+run_prog scan +imap/fold -width 80 > "$actual"
+check "$expected.scan-all" "$actual" 'keep first'
+
+################################################################################
+start_test 'scan all explicitly'
+
+run_prog scan +imap/fold -width 80 all > "$actual"
+check "$expected.scan-all" "$actual" 'keep first'
+
+################################################################################
+start_test 'scan unseen'
+
+run_prog scan +imap/fold -form scan.unseen -width 80 unseen > "$actual"
+check "$expected.scan-unseen" "$actual"
+
+cat > "$expected" <<EOF
+nmh-picked: 2-4 6-11
+unseen: 2-4 6-11
+EOF
+check "$MH_TEST_DIR/Mail/imap/fold/.mh_sequences" "$expected" 'keep first'
+
+################################################################################
+start_test 'scan some messages'
+
+cat > "$expected" <<EOF
+   2 U 10/24 me                 <<body >>
+   3 U 10/24 me                 <<body >>
+   4 U 10/24 me                 <<body >>
+   6 U 10/24 me                 <<body >>
+   8 U 10/24 me                 <<body >>
+   9 U 10/24 me                 <<body >>
+  10 U 10/24 me                 <<body >>
+EOF
+run_prog scan +imap/fold -form scan.unseen -width 80 8-9 9-10 2-6 > "$actual"
+check "$expected" "$actual"
+
+cat > "$expected" <<EOF
+nmh-picked: 2-4 6 8-10
+unseen: 2-4 6-11
+EOF
+check "$MH_TEST_DIR/Mail/imap/fold/.mh_sequences" "$expected" 'keep first'
+
+################################################################################
+start_test 'scan non-existent message'
+
+cat > "$expected" <<EOF
+scan: no messages match specification
+EOF
+
+run_prog scan +imap/fold -form scan.unseen -width 80 $removed_message > "$actual" 2>&1 || :
+check "$expected" "$actual"
+
+################################################################################
+start_test 'mark -del testseq unseen'
+
+check_exit '-eq 0' mark -add -seq testseq 6 8 10
+# TODO check output
+check_exit '-eq 0' scan testseq
+
+check_exit '-eq 0' mark -del -seq testseq unseen
+
+cat > "$expected" <<EOF
+scan: bad message list testseq
+EOF
+
+run_prog scan +imap/fold -form scan.unseen -width 80 testseq > "$actual" 2>&1 || :
+check "$expected" "$actual"
+
+################################################################################
+start_test 'show 1-11'
+
+sed 's/^  11 /  11+/' "$expected.scan-all" > "$expected"
+rm "$expected.scan-all"
+
+check_exit '-eq 0' show 1-11
+
+################################################################################
+start_test 'scan testseq'
+
+check_exit '-eq 0' mark -add -seq testseq 2-3 6-8 11
+cat > "$expected" <<EOF
+   2   10/24 me                 <<body >>
+   3   10/24 me                 <<body >>
+   6   10/24 me                 <<body >>
+   7   10/24 me                 <<body >>
+   8   10/24 me                 <<body >>
+  11+  10/24 me                 <<body >>
+EOF
+run_prog scan +imap/fold -form scan.unseen -width 80 testseq > "$actual"
+check "$expected" "$actual"
+
+################################################################################
+start_test 'mark -del testseq 1'
+
+check_exit '-eq 0' mark -del -seq testseq 2
+
+cat > "$expected" <<EOF
+   3   10/24 me                 <<body >>
+   6   10/24 me                 <<body >>
+   7   10/24 me                 <<body >>
+   8   10/24 me                 <<body >>
+  11+  10/24 me                 <<body >>
+EOF
+run_prog scan +imap/fold -form scan.unseen -width 80 testseq > "$actual"
+check "$expected" "$actual"
+
+################################################################################
+start_test 'mark -del testseq all'
+
+check_exit '-eq 0' mark -del -seq testseq testseq
+
+################################################################################
+start_test 'scan testseq after mark -del'
+
+cat > "$expected" <<EOF
+scan: bad message list testseq
+EOF
+
+run_prog scan +imap/fold -form scan.unseen -width 80 testseq > "$actual" 2>&1 || :
+check "$expected" "$actual"
+
+################################################################################
+start_test 'scan first'
+cat > "$expected" <<EOF
+   1   10/24 me                 <<body >>
+EOF
+run_prog scan +imap/fold -form scan.unseen -width 80 first > "$actual"
+check "$expected" "$actual"
+
+################################################################################
+start_test 'scan last'
+cat > "$expected" <<EOF
+  11+  10/24 me                 <<body >>
+EOF
+run_prog scan +imap/fold -form scan.unseen -width 80 last > "$actual"
+check "$expected" "$actual"
+
+################################################################################
+start_test 'scan next'
+
+# cur is 11 which is last message; set it back so 'next' will work
+run_prog mark -zero -seq cur 3
+
+cat > "$expected" <<EOF
+   4   10/24 me                 <<body >>
+EOF
+# TODO test framework improvement needed:  without the || fail "..." part we don't need the "first nmaed test failure" report
+run_prog scan +imap/fold -form scan.unseen -width 80 next > "$actual" || fail "scan exited $?"
+check "$expected" "$actual" 'keep first'
+
+################################################################################
+start_test 'scan where server has messages we have not yet incorporated'
+
+arith_eval $uid + 1
+uid=$arith_val
+cat >> $MH_TEST_DIR/panda/test/fold <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+Status: O
+X-Status: 
+X-Keywords:          
+X-UID: $arith_val
+
+body
+EOF
+
+# Reuse same expected as previous test
+run_prog scan +imap/fold -form scan.unseen -width 80 next > "$actual"
+check "$expected" "$actual"
+
+finish_test
+exit ${failed:-0}

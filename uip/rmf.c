@@ -29,6 +29,7 @@
 #include "sbr/m_maildir.h"
 #include "sbr/m_mktemp.h"
 #include "sbr/globals.h"
+#include "h/managed_folders.h"
 
 #define RMF_SWITCHES \
     X("interactive", 0, INTRSW) \
@@ -50,6 +51,38 @@ DEFINE_SWITCH_ARRAY(RMF, switches);
 static int rmf(char *);
 static void rma (char *);
 
+static int
+managed_rmf (mh_managed_folder *const mmf, char *const folder)
+{
+    char *const maildir = m_maildir (folder);
+
+    /* chdir is not required for managed folders but may be expected
+     * by external delete hook. */
+    if (chdir (maildir) < 0)
+	adios (maildir, "chdir");
+
+    mh_folder_manager_client *const mfmc = mh_folder_manager_connect(mmf);
+
+    /* Run the external delete hook program. */
+    (void)ext_hook("del-hook", maildir, NULL);
+
+    if (!mh_folder_manager_rmf(mfmc, folder))
+        die("TODO mh_folder_manager_rmf");
+    if (!mh_folder_manager_close(mfmc))
+        die("TODO mh_folder_manager_close");
+
+    /*
+     * Remove any relevant private sequences
+     * or attributes from context file.
+     */
+    rma (folder);
+
+    if (chdir ("..") < 0) {
+	advise ("..", "chdir");
+    }
+
+    return OK;
+}
 
 int
 main (int argc, char **argv)
@@ -132,7 +165,13 @@ main (int argc, char **argv)
 	free (cp);
     }
 
-    if (rmf (folder) == OK) {
+    mh_managed_folders *mmfs;
+    if (!mh_managed_folders_open(&mmfs))
+        die("%s", mh_managed_folders_get_err_string(mmfs));
+    mh_managed_folder *const mmf = mh_managed_folder_lookup(mmfs, folder, strlen(folder));
+
+    const int status = mmf == NULL ? rmf (folder) : managed_rmf (mmf, folder);
+    if (status == OK) {
 	char *cfolder = context_find(pfolder);
 	if (cfolder && strcmp (cfolder, newfolder)) {
 	    printf ("[+%s now current]\n", newfolder);

@@ -24,12 +24,12 @@ static sigjmp_buf sigenv;
 static void intrser (int);
 
 
-char **
+char *const *
 read_switch_multiword (const char *prompt, const struct swit *ansp)
 {
     int i;
     SIGNAL_HANDLER istat = NULL;
-    char *cp, **cpp;
+    char *cp;
 
     if (sigsetjmp(sigenv, 1)) {
 	SIGNAL (SIGINT, istat);
@@ -78,7 +78,7 @@ read_switch_multiword (const char *prompt, const struct swit *ansp)
 	    print_sw (ALL, ansp, "", stdout);
 	    continue;
 	}
-	cpp = brkstring (ansbuf, " ", NULL);
+	char *const *cpp = brkstring (ansbuf, " ", NULL);
 	switch (smatch (*cpp, ansp)) {
 	    case AMBIGSW: 
 		ambigsw (*cpp, ansp);

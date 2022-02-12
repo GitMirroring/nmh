@@ -343,12 +343,13 @@ try_it_again:
     strncpy (drft, buildsw ? m_maildir ("draft")
                  : m_draft (dfolder, NULL, NOUSE, &isdf), sizeof(drft) - 1);
 
+    // TODO(epg): Duplicated from comp.
     /* Check if a draft already exists */
     if (!buildsw && stat (drft, &st) != NOTOK) {
 	printf ("Draft \"%s\" exists (%ld bytes).", drft, (long) st.st_size);
 	for (i = LISTDSW; i != YESW;) {
-	    if (!(argp = read_switch_multiword ("\nDisposition? ",
-						isdf ? aqrnl : aqrl)))
+            char *const *const words = read_switch_multiword ("\nDisposition? ", isdf ? aqrnl : aqrl);
+	    if (words == NULL)
 		done (1);
 	    switch (i = smatch (*argp, isdf ? aqrnl : aqrl)) {
 		case NOSW: 

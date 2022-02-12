@@ -18,8 +18,8 @@
 
 
 int
-client (char *server, char *service, char *response, int len_response,
-	int debug)
+client (char const *const server, char const *const service, char *const response, int const len_response,
+	int const debug)
 {
     int sd, rc;
     struct addrinfo hints, *res, *ai;

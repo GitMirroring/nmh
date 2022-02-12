@@ -256,12 +256,13 @@ main (int argc, char **argv)
 try_it_again:
     strncpy (drft, m_draft (dfolder, dmsg, NOUSE, &isdf), sizeof(drft) - 1);
 
+    // TODO(epg): Duplicated from comp.
     /* Check if draft already exists */
     if (stat (drft, &st) != NOTOK) {
 	printf ("Draft \"%s\" exists (%ld bytes).", drft, (long) st.st_size);
 	for (i = LISTDSW; i != YESW;) {
-	    if (!(argp = read_switch_multiword ("\nDisposition? ",
-						isdf ? aqrnl : aqrl)))
+            char *const *const words = read_switch_multiword ("\nDisposition? ", isdf ? aqrnl : aqrl);
+	    if (words == NULL)
 		done (1);
 	    switch (i = smatch (*argp, isdf ? aqrnl : aqrl)) {
 		case NOSW: 

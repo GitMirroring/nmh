@@ -1,0 +1,473 @@
+#!/bin/sh
+
+testname=${0#$srcdir/}
+
+if test -z "$MH_OBJ_DIR"; then
+    srcdir=`dirname "$0"`/../..
+    MH_OBJ_DIR=`cd "$srcdir" && pwd`; export MH_OBJ_DIR
+fi
+
+. "$MH_OBJ_DIR/test/common.sh"
+
+imap_skip_if_disabled
+
+setup_test_without_data Mail
+
+rm -rf "$MH_TEST_DIR/panda"
+
+imap_cleanup() {
+    #### Save exit status to use as status for this program.
+    status=$?
+    set +e
+
+    [ -n "$imapd_pid" ] && kill $imapd_pid
+
+    for mf in $managed_folders; do
+        "$MH_OBJ_DIR/target/debug/mhimap" $mf shutdown
+    done
+
+    if [ -z "$MH_TEST_NOCLEANUP" ]; then
+        rm -rf "$MH_TEST_DIR/panda"
+    fi
+
+    # TODO have cleanup allow additional cleanup registration?
+    #  Or just allow it to accept status as argument.
+    (exit $status)
+    cleanup
+}
+trap imap_cleanup 0
+
+mkdir "$MH_TEST_DIR/panda"
+mkdir "$MH_TEST_DIR/panda/test"
+
+expected="$MH_TEST_DIR/$$.expected"
+actual="$MH_TEST_DIR/$$.actual"
+
+# TODO duplicated with test-scan
+arith_val=1
+message_count=11
+cat > "$MH_TEST_DIR/panda/test/fold" <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+X-IMAPbase: 1603585238 $message_count testseq
+Status: RO
+X-Status: 
+X-Keywords:          
+X-UID: $arith_val
+
+body
+
+EOF
+
+start_fakeinetd env "HOME=$MH_TEST_DIR/panda" "$PANDA_IMAPD"
+imapd_pid=$fakeinetd_pid
+
+start() {
+    rm -f "$MH_TEST_DIR/Mail/$1.d/socket"
+    status=0
+    LLVM_PROFILE_FILE="$covdir/Mail-%m.profraw" "$MH_OBJ_DIR/target/debug/mhimap" $1 start > "$actual" 2>&1 || status=$?
+}
+
+covdir="$MH_OBJ_DIR/covdata/${MH_COVERAGE_PROFILE:-default}/$testname"
+install -d "$covdir"
+
+managed_folders='imap1 imap2 imap3'
+echo "Managed-Folders: $managed_folders" >> "$MH"
+for mf in $managed_folders; do
+    # TODO Stop using mailbox-root in all but live tests once we have a local
+    # panda hacked never to look at real mailboxes.
+    cat >> "$MH" <<EOF
+$mf-manager: $MH_OBJ_DIR/target/debug/imap-folder-manager
+$mf-socket: $MH_TEST_DIR/Mail/$mf.d/socket
+$mf-db: $MH_TEST_DIR/Mail/$mf.d
+$mf-host: 127.0.0.1
+$mf-port: $fakeinetd_port
+$mf-tls: don't protect my data i know what i'm doing
+$mf-auth: PREAUTH
+$mf-mailbox-root: test/
+$mf-mailbox-exclude: excluded
+$mf-mailbox-include: excluded/re-included
+EOF
+    if [ -n "$MH_TEST_IMAP_LOG_LEVEL" ]; then
+        echo "$mf-log-level: $MH_TEST_IMAP_LOG_LEVEL" >> "$MH"
+        echo "$mf-log-$MH_TEST_IMAP_LOG_LEVEL-to: $MH_TEST_DIR/Mail/$mf.d/log.$MH_TEST_IMAP_LOG_LEVEL" >> "$MH"
+    fi
+done
+
+# 4 FETCH at a time for imap1
+echo 'imap1-max-fetch-messages-in-flight: 4' >> "$MH"
+start imap1
+
+################################################################################
+start_test 'inc +imap1'
+
+echo 'Incorporating new mail into imap1/fold...' > "$expected.inc.full"
+echo >> "$expected.inc.full"
+echo "   $arith_val   10/24 me                 <<body >>" >> "$expected.inc.full"
+
+while [ $arith_val -lt $message_count ]; do
+    arith_eval $arith_val + 1
+    printf '  %2d U 10/24 me                 <<body >>\n' $arith_val >> "$expected.inc.full"
+    cat >> $MH_TEST_DIR/panda/test/fold <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+Status: O
+X-Status: 
+X-Keywords:          
+X-UID: $arith_val
+
+body
+
+EOF
+    arith_eval $arith_val + 1
+    printf '  %2d U 10/24 me                 <<body >>\n' $arith_val >> "$expected.inc.full"
+    cat >> $MH_TEST_DIR/panda/test/fold <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+Status: O
+X-Status: 
+X-Keywords:          
+X-UID: $arith_val
+
+body
+
+EOF
+done
+
+cp "$expected.inc.full" "$expected.inc"
+
+inc +imap1 -form scan.unseen -width 80 > "$actual"
+check "$actual" "$expected.inc"
+
+################################################################################
+start_test 'inc after inc finds no new mail'
+
+cat /dev/null > "$expected.inc"
+inc +imap1 -form scan.unseen -width 80 > "$actual"
+check "$actual" "$expected.inc"
+
+################################################################################
+start_test 'inc after inc finds new mail'
+
+arith_eval $arith_val + 1
+    cat >> $MH_TEST_DIR/panda/test/fold <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+Status: O
+X-Status: 
+X-Keywords:          
+X-UID: $arith_val
+
+body
+
+EOF
+echo 'Incorporating new mail into imap1/fold...' > "$expected.inc"
+echo >> "$expected.inc"
+printf '  %2d U 10/24 me                 <<body >>\n' $arith_val >> "$expected.inc"
+
+# Kill the folder manager so inc will cause a re-SELECT.
+"$MH_OBJ_DIR/target/debug/mhimap" imap1 shutdown
+
+inc +imap1 -form scan.unseen -width 80 > "$actual"
+check "$actual" "$expected.inc"
+
+################################################################################
+start_test 'child of excluded mailbox excluded'
+
+mkdir -p "$MH_TEST_DIR/panda/test/excluded"
+cat > "$MH_TEST_DIR/panda/test/excluded/fold" <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+X-IMAPbase: 1603585238 1 testseq
+Status: RO
+X-Status: 
+X-Keywords:          
+X-UID: 1
+
+body
+EOF
+
+cat /dev/null > "$expected"
+inc +imap1 > "$actual"
+check "$actual" "$expected"
+
+################################################################################
+start_test 'explicitly included child of excluded mailbox included'
+
+cp "$MH_TEST_DIR/panda/test/excluded/fold" "$MH_TEST_DIR/panda/test/excluded/re-included"
+
+cat > "$expected" <<EOF
+Incorporating new mail into imap1/excluded/re-included...
+
+   1  10/24 me                 <<body >>
+EOF
+inc +imap1 > "$actual"
+check "$actual" "$expected"
+
+################################################################################
+start_test 'explicitly requested child of excluded mailbox included'
+
+cp "$MH_TEST_DIR/panda/test/excluded/fold" "$MH_TEST_DIR/panda/test/excluded/still-excluded"
+
+cat > "$expected" <<EOF
+Incorporating new mail into imap1/excluded/still-excluded...
+
+   1  10/24 me                 <<body >>
+EOF
+inc +imap1/excluded/still-excluded > "$actual"
+check "$actual" "$expected"
+
+################################################################################
+start_test 'fetch messages all fit in first FETCH UID'
+
+# TODO Are any of these tests now redundant now that we don't FETCH UID?
+
+# 12 messages so go for 11 per fetch.
+# This hits the '1d. no more UIDs to FETCH but we are still expecting FETCH UID responses from that initial fetch' case in do_inc.
+echo 'imap2-max-fetch-messages-in-flight: 11' >> "$MH"
+start imap2
+
+(
+    sed 's/ U /  /; s| 1   10/24 me| 1  10/24 me|; s/imap1/imap2/' "$expected.inc.full"
+    echo '  12  10/24 me                 <<body >>'
+) > "$expected.inc"
+
+inc +imap2/fold > "$actual"
+check "$actual" "$expected.inc"
+
+################################################################################
+start_test '1d. just one more UID to FETCH'
+
+cat >> $MH_TEST_DIR/panda/test/fold <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+Status: O
+X-Status: 
+X-Keywords:          
+X-UID: $arith_val
+
+body
+
+EOF
+
+# max:6 means the first FETCH UID requests 12 leaving just one more for the 2nd FETCH UID.
+echo 'imap3-max-fetch-messages-in-flight: 6' >> "$MH"
+start imap3
+
+(
+    sed 's/ U /  /; s| 1   10/24 me| 1  10/24 me|; s/imap1/imap3/' "$expected.inc.full"
+    echo '  12  10/24 me                 <<body >>'
+    echo '  13  10/24 me                 <<body >>'
+) > "$expected.inc"
+rm -f "$expected.inc.full"
+
+inc +imap3/fold > "$actual"
+check "$actual" "$expected.inc"
+
+################################################################################
+start_test 'one message in page 2'
+
+# Still using max-fetch-messages-in-flight:4
+# The first FETCH UID requests 1:8 (pages 1 and 2).
+# We provide a mailbox with messages 1-9.
+
+genmailbox() {
+    cat <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+X-IMAPbase: 1626040083 $1
+Status: O
+X-Status: 
+X-Keywords:                       
+X-UID: 1
+
+body
+
+EOF
+    arith_val=2
+    while [ $arith_val -le $1 ]; do
+        cat <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+Status: O
+X-Status: 
+X-Keywords:                  
+X-UID: $arith_val
+
+body
+
+EOF
+        arith_eval $arith_val + 1
+    done
+}
+
+genmailbox 13 > $MH_TEST_DIR/panda/test/omp2
+
+cat > "$expected.inc" <<EOF
+Incorporating new mail into imap1/omp2...
+
+   1 U 10/24 me                 <<body >>
+   2 U 10/24 me                 <<body >>
+   3 U 10/24 me                 <<body >>
+   4 U 10/24 me                 <<body >>
+   5 U 10/24 me                 <<body >>
+   6 U 10/24 me                 <<body >>
+   7 U 10/24 me                 <<body >>
+   8 U 10/24 me                 <<body >>
+   9 U 10/24 me                 <<body >>
+  10 U 10/24 me                 <<body >>
+  11 U 10/24 me                 <<body >>
+  12 U 10/24 me                 <<body >>
+  13 U 10/24 me                 <<body >>
+EOF
+
+inc +imap1/omp2 -form scan.unseen -width 80 > "$actual" || :
+check "$actual" "$expected.inc"
+
+################################################################################
+start_test 'UID gap with one remaining'
+
+# Still using max-fetch-messages-in-flight:6
+# The first FETCH UID requests 1:12.
+# We provide a mailbox with a UID gap though; only these are present:
+# 1, 3, 13
+
+cat > $MH_TEST_DIR/panda/test/uidgap1 <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+X-IMAPbase: 1626040083 13
+Status: O
+X-Status: 
+X-Keywords:                       
+X-UID: 1
+
+body
+
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+Status: O
+X-Status: 
+X-Keywords:                  
+X-UID: 3
+
+body
+
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+Status: O
+X-Status: 
+X-Keywords:                  
+X-UID: 13
+
+body
+
+EOF
+
+cat > "$expected.inc" <<EOF
+Incorporating new mail into imap3/uidgap1...
+
+   1 U 10/24 me                 <<body >>
+   2 U 10/24 me                 <<body >>
+   3 U 10/24 me                 <<body >>
+EOF
+
+inc +imap3/uidgap1 -form scan.unseen -width 80 > "$actual" || :
+check "$actual" "$expected.inc"
+
+################################################################################
+start_test 'UID gap with two remaining'
+
+# Still using max-fetch-messages-in-flight:6
+# The first FETCH UID requests 1:12.
+# We provide a mailbox with many UID gaps though; only these are present:
+# 1, 3, 20, 30
+# oh hey!  what happens when there's HUGE gaps?!
+# we'll keep making dumb requests for sequences like 13:18 for no gain, as this test demonstrates
+# is there a better way to discover UIDs?
+# even if there is, these tests are worth having
+# nothing obvious.  we can move the FLAGS request to the FETCH BODY though
+
+cat > $MH_TEST_DIR/panda/test/uidgap2 <<EOF
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+X-IMAPbase: 1626040083 30
+Status: O
+X-Status: 
+X-Keywords:                       
+X-UID: 1
+
+body
+
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+Status: O
+X-Status: 
+X-Keywords:                  
+X-UID: 3
+
+body
+
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+Status: O
+X-Status: 
+X-Keywords:                  
+X-UID: 20
+
+body
+
+From norm@example.com Sat Oct 24 19:20:38 2020 -0500
+Date:Sat, 24 Oct 2020 19:20:38 -0500
+from:me
+to:you
+Status: O
+X-Status: 
+X-Keywords:                  
+X-UID: 30
+
+body
+
+EOF
+
+cat > "$expected.inc" <<EOF
+Incorporating new mail into imap3/uidgap2...
+
+   1 U 10/24 me                 <<body >>
+   2 U 10/24 me                 <<body >>
+   3 U 10/24 me                 <<body >>
+   4 U 10/24 me                 <<body >>
+EOF
+
+inc +imap3/uidgap2 -form scan.unseen -width 80 > "$actual" || :
+check "$actual" "$expected.inc"
+
+finish_test
+exit ${failed:-0}

@@ -1,0 +1,13 @@
+(
+ (c-mode
+  . (
+     (c-file-style . "awk")
+     (indent-tabs-mode . t)
+     ))
+
+ (rust-mode
+  . (
+     (eglot-server-programs (rust-mode . (eglot-rls "@abs_builddir@/rls")))
+     (indent-tabs-mode . nil)
+     ))
+ )

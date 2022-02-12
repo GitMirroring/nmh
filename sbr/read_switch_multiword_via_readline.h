@@ -8,5 +8,5 @@
  * Same as read_switch_multiword but using readline(3) for input.
  */
 #ifdef READLINE_SUPPORT
-char **read_switch_multiword_via_readline(char *, struct swit *);
+char *const *read_switch_multiword_via_readline(char *, struct swit *);
 #endif /* READLINE_SUPPORT */

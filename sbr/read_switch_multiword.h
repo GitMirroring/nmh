@@ -10,4 +10,4 @@
  * When one matches, return a pointer to an array of pointers to the words.
  * Return NULL on EOF, interrupt, or other error.
  */
-char **read_switch_multiword(const char *, const struct swit *);
+char *const *read_switch_multiword(const char *, const struct swit *);

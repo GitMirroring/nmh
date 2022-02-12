@@ -38,6 +38,8 @@
 #include "sbr/m_maildir.h"
 #include "sbr/m_mktemp.h"
 #include "sbr/globals.h"
+#include "h/managed_folders.h"
+#include "h/folder.h"
 
 #ifndef CYRUS_SASL
 # define SASLminc(a) (a)
@@ -129,11 +131,10 @@ main (int argc, char **argv)
     int msgp = 0, vecp;
     int isdf = 0;
     int msgnum, status;
-    char *cp, *dfolder = NULL, *maildir = NULL;
+    char *cp, *dfolder = NULL;
     char buf[BUFSIZ], **ap, **argp, **arguments, *program;
     char *msgs[MAXARGS], **vec;
     const char *user = NULL, *saslmech = NULL;
-    struct msgs *mp;
     struct stat st;
     char *auth_svc = NULL;
 
@@ -317,6 +318,9 @@ main (int argc, char **argv)
 	}
     }
 
+    /* TODO WHY treat -draftfolder different from profile Draft-Folder?!  And
+     *  one branch uses m_draft and one doesn't?  comp seems to duplicate some
+     *  of m_draft too... draft management clearly needs a lot of work. */
     if (dfolder == NULL) {
 	if (msgp == 0) {
 	    msgs[msgp++] = mh_xstrdup(m_draft(NULL, NULL, 1, &isdf));
@@ -324,15 +328,16 @@ main (int argc, char **argv)
 		adios (msgs[0], "unable to stat draft file");
 	    cp = concat ("Use \"", msgs[0], "\"? ", NULL);
 	    for (status = LISTDSW; status != YESW;) {
-		if (!(argp = read_switch_multiword (cp, anyl)))
-		    done (1);
-		switch (status = smatch (*argp, anyl)) {
+                char *const *words = read_switch_multiword (cp, anyl);
+                if (words == NULL)
+                    done (1);
+		switch (status = smatch (*words, anyl)) {
 		    case NOSW: 
 			done (0);
 		    case YESW: 
 			break;
 		    case LISTDSW: 
-			showfile (++argp, msgs[0]);
+			showfile (++words, msgs[0]);
 			break;
 		    default:
 			inform("say what?");
@@ -349,39 +354,24 @@ main (int argc, char **argv)
 
 	if (!msgp)
 	    msgs[msgp++] = "cur";
-	maildir = m_maildir (dfolder);
-
-	if (chdir (maildir) == NOTOK)
-	    adios (maildir, "unable to change directory to");
-
-	/* read folder and create message structure */
-	if (!(mp = folder_read (dfolder, 1)))
-	    die("unable to read folder %s", dfolder);
-
-	/* check for empty folder */
-	if (mp->nummsg == 0)
-	    die("no messages in %s", dfolder);
-
-	/* parse all the message ranges/sequences and set SELECTED */
-	for (msgnum = 0; msgnum < msgp; msgnum++)
-	    if (!m_convert (mp, msgs[msgnum]))
-		done (1);
-	seq_setprev (mp);	/* set the previous-sequence */
+        mh_managed_folders *mmfs;
+        if (!mh_managed_folders_open(&mmfs))
+            die("%s", mh_managed_folders_get_err_string(mmfs));
+        mh_folder *mhf;
+        if (!mh_folder_open(&mhf, dfolder, mmfs))
+            die("%s", mh_folder_get_err_string(mhf));
+        const struct msgs *const mp = mh_folder_select_and_chdir_for_send(mhf, msgs, msgp);
+        if (mp == NULL)
+            die("%s", mh_folder_get_err_string(mhf));
 
 	for (msgp = 0, msgnum = mp->lowsel; msgnum <= mp->hghsel; msgnum++) {
 	    if (is_selected (mp, msgnum)) {
 		msgs[msgp++] = mh_xstrdup(m_name (msgnum));
-		unset_exists (mp, msgnum);
 	    }
 	}
 
-	mp->msgflags |= SEQMOD;
-	seq_save (mp);
+        mh_folder_close (mhf);
     }
-
-#ifdef WHATNOW
-go_to_it:
-#endif /* WHATNOW */
 
     if ((cp = getenv ("SIGNATURE")) == NULL || *cp == 0)
 	if ((cp = context_find ("signature")) && *cp)
@@ -466,15 +456,24 @@ go_to_it:
 
     status = 0;
 
-    for (msgnum = 0; msgnum < msgp; msgnum++) {
-        switch (sendsbr (vec, vecp, program, msgs[msgnum], &st, 1, auth_svc)) {
+    for (int i = 0; i < msgp; i++) {
+        char *const msgnum = msgs[i];
+        switch (sendsbr (vec, vecp, program, msgnum, &st, dfolder == NULL, auth_svc)) {
 	    case DONE: 
 		done (++status);
-		/* FALLTHRU */
+                break;
 	    case NOTOK: 
 		status++;
-		/* FALLTHRU */
+                break;
 	    case OK:
+                if (dfolder != NULL) {
+                    char *const rmm_command = concat ("rmm +", dfolder, " ", msgnum, NULL);
+                    const int status = system (rmm_command);
+                    free (rmm_command);
+                    if (!WIFEXITED (status) || WEXITSTATUS (status) != 0) {
+                        adios (msgnum, "failed to rmm after send");
+                    }
+                }
 		break;
 	}
     }

@@ -258,10 +258,13 @@ WhatNow (int argc, char **argv)
 	done (1);
 
     for (;;) {
+        // read_switch_multiword(_via_readline) return pointer to brkstring's
+        // private data.  Writing into it is rude, but as long as we don't free
+        // it, there's no practical harm.  This is the least of our problems...
 #ifdef READLINE_SUPPORT
-	if (!(argp = read_switch_multiword_via_readline(myprompt, aleqs))) {
+	if (!(argp = (char**)read_switch_multiword_via_readline(myprompt, aleqs))) {
 #else /* ! READLINE_SUPPORT */
-	if (!(argp = read_switch_multiword(myprompt, aleqs))) {
+        if (!(argp = (char**)read_switch_multiword(myprompt, aleqs))) {
 #endif /* READLINE_SUPPORT */
 	    (void) m_unlink (LINK);
 	    done (1);
@@ -1020,7 +1023,7 @@ sendit(char *sp, char **arg, char *file, bool pushed)
     if (arg) {
 	char **bp;
 
-	copyip (arg, savearg+1, MAXARGS-1);
+	copyip ((const char *const *)arg, (char const **)savearg+1, MAXARGS-1);
 	bp = savearg+1;
 	while (*bp++)
 	    n++;
@@ -1192,10 +1195,8 @@ sendit(char *sp, char **arg, char *file, bool pushed)
 
     /* allow Aliasfile: profile entry */
     if ((cp = context_find ("Aliasfile"))) {
-	char **ap, *dp;
-
-	dp = mh_xstrdup(cp);
-	for (ap = brkstring (dp, " ", "\n"); ap && *ap; ap++) {
+	char *const dp = mh_xstrdup(cp);
+	for (char *const *ap = brkstring (dp, " ", "\n"); ap && *ap; ap++) {
 	    vec[vecp++] = "-alias";
 	    vec[vecp++] = *ap;
 	}

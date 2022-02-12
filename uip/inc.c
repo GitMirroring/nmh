@@ -72,6 +72,7 @@
 #include "sbr/m_mktemp.h"
 #include "sbr/maildir_read_and_sort.h"
 #include "sbr/globals.h"
+#include "h/managed_folders.h"
 
 #ifndef TLS_SUPPORT
 # define TLSminc(a) (a)
@@ -120,8 +121,11 @@ DEFINE_SWITCH_ARRAY(INC, switches);
 /*
  * flags for the mail source
  */
-#define INC_FILE  0
-#define INC_POP   1
+typedef enum IncType {
+    INC_FILE,
+    INC_POP,
+    INC_MANAGED_FOLDER,
+} IncType;
 
 static struct Maildir_entry *Maildir;
 static int num_maildir_entries;
@@ -187,27 +191,23 @@ static int pop_action(void *closure, char *);
 int
 main (int argc, char **argv)
 {
-    static int inc_type;
+    IncType inc_type;
     bool chgflag;
     int trnflag = 1;
     bool noisy;
     int width = -1;
     int hghnum = 0, msgnum = 0;
-    FILE *pf = NULL;
     bool sasl, noverify;
     int tls = 0;
-    int incerr = 0; /* <0 if inc hits an error which means it should not truncate mailspool */
-    char *cp, *maildir = NULL, *folder = NULL;
+    char *cp, *folder = NULL;
     char *format = NULL, *form = NULL;
     char *host = NULL, *port = NULL, *user = NULL, *proxy = NULL;
     char *audfile = NULL, *from = NULL, *saslmech = NULL, *auth_svc = NULL;
-    char buf[BUFSIZ], **argp, *nfs, **arguments;
-    struct msgs *mp = NULL;
-    struct stat st, s1;
-    FILE *aud = NULL;
-    char b[PATH_MAX + 1];
-    char *maildir_copy = NULL;	/* copy of mail directory because the static gets overwritten */
-    charstring_t scanl = NULL;
+    char buf[BUFSIZ], **argp, **arguments;
+    struct stat s1;
+    mh_managed_folders *mmfs;
+    mh_folder_manager_client *mfmc;
+    mh_folder_manager_inc_context *mfinc;
 
     int nmsgs, nbytes;
     char *MAILHOST_env_variable;
@@ -411,8 +411,20 @@ main (int argc, char **argv)
     /* guarantee dropping group privileges; we might not have done so earlier */
     DROPGROUPPRIVS();
 
-    /* Source of mail;  -from overrides any -host. */
-    inc_type = host && !from ? INC_POP : INC_FILE;
+    mh_managed_folder *mmf = NULL;
+    if (folder != NULL) {
+	if (!mh_managed_folders_open(&mmfs)) {
+            die("%s", mh_managed_folders_get_err_string(mmfs));
+	}
+	mmf = mh_managed_folder_lookup(mmfs, folder, strlen(folder));
+    }
+    if (mmf == NULL) {
+        /* Source of mail;  -from overrides any -host. */
+        inc_type = host && !from ? INC_POP : INC_FILE;
+    } else {
+        inc_type = INC_MANAGED_FOLDER;
+        mfmc = mh_folder_manager_connect(mmf);
+    }
 
     if (inc_type == INC_POP) {
         /* Mail from a POP server. */
@@ -476,10 +488,33 @@ main (int argc, char **argv)
     if (!context_find ("path"))
 	free (path ("./", TFOLDER));
     if (!folder)
-	folder = getfolder (0);
-    maildir = m_maildir (folder);
-    maildir_copy = mh_xstrdup(maildir);
+	folder = mh_xstrdup (getfolder (0));
 
+    // TODO the whole inc loop needs work; this is the least of the problems
+    int hack_loop_count = 0;
+    if (inc_type == INC_MANAGED_FOLDER) {
+        mfinc = mh_folder_manager_inc(mfmc, folder);
+        if (mfinc == NULL) {
+            die("%s", mh_managed_folders_get_err_string(mmfs));
+        }
+    }
+
+    /* We loop for INC_MANAGED_FOLDER only. */
+    for (;;) {
+        FILE *pf = NULL;
+        int incerr = 0; /* <0 if inc hits an error which means it should not truncate mailspool */
+        char *maildir = m_maildir (folder);
+        // TODO do we really need both?
+        /* copy of mail directory because the static gets overwritten */
+        char *maildir_copy = mh_xstrdup(maildir);
+        char *nfs;
+        struct msgs *mp = NULL;
+        FILE *aud = NULL;
+        char b[PATH_MAX + 1];
+        charstring_t scanl = NULL;
+
+
+    if (inc_type != INC_MANAGED_FOLDER) {
     if (!folder_exists(maildir)) {
         /* If the folder doesn't exist, and we're given the -silent flag,
          * just fail.
@@ -496,6 +531,7 @@ main (int argc, char **argv)
     /* read folder and create message structure */
     if (!(mp = folder_read (folder, 0)))
 	die("unable to read folder %s", folder);
+    } /* inc_type != INC_MANAGED_FOLDER */
 
     if (inc_type == INC_FILE && Maildir == NULL) {
         /* Mail from a spool file. */
@@ -527,6 +563,7 @@ main (int argc, char **argv)
 
     if (audfile) {
 	int i;
+	struct stat st;
 	if ((i = stat (audfile, &st)) == NOTOK)
 	    inform("Creating Receive-Audit: %s", audfile);
 	if ((aud = fopen (audfile, "a")) == NULL)
@@ -548,7 +585,7 @@ main (int argc, char **argv)
     /* Get new format string */
     nfs = new_fs (form, format, FORMAT);
 
-    if (noisy) {
+    if (inc_type != INC_MANAGED_FOLDER && noisy) {
 	printf ("Incorporating new mail into %s...\n\n", folder);
 	fflush (stdout);
     }
@@ -629,7 +666,10 @@ main (int argc, char **argv)
 	if (pop_quit () == NOTOK)
 	    die("%s", response);
 
-    } else if (inc_type == INC_FILE && Maildir == NULL) {
+        /* Only loop for INC_MANAGED_FOLDER. */
+        break;
+    } else if (inc_type == INC_FILE) {
+      if (Maildir == NULL) {
         /* Mail from a spool file. */
 
 	scan_detect_mbox_style (in);		/* the MAGIC invocation... */
@@ -774,9 +814,92 @@ main (int argc, char **argv)
 	charstring_free (scanl);
 	scanl = NULL;
     }
+        /* Only loop for INC_MANAGED_FOLDER. */
+        break;
+    } else {
+        const mh_managed_folder_inc_page *const page = mh_folder_manager_inc_next(mfinc);
+        if (page == NULL) {
+	    die("%s", mh_managed_folders_get_err_string(mmfs));
+        }
+        if (page->done) {
+            break;
+        }
+
+	// TODO this is the problem.  I wrote this for this case:
+	//    inc +imap
+	//      Incorporating new mail into imap/child1...
+	//      Incorporating new mail into imap/child2...
+	//  not for this case:
+	//    inc +imap/child1
+	//      Incorporating new mail into imap/child1...
+	//  Because here I thought I was comparing 'imap' to 'imap/child1' on
+	//  the first iteration, but in this case we are comparing
+	//  'imap/child1' to 'imap/child1' on the first iteration!  I think
+	//  the mistake was in reusing the 'folder' variable
+        if (++hack_loop_count == 1 || strcmp(page->folder, folder) != 0) {
+            free (folder);
+            folder = mh_xstrdup (page->folder);
+            printf ("Incorporating new mail into %s...\n\n", folder);
+            fflush (stdout);
+            maildir = m_maildir(folder);
+            free(maildir_copy);
+            maildir_copy = mh_xstrdup(maildir);
+            if (chdir (maildir) == NOTOK) {
+                adios(maildir, "unable to change directory to");
+            }
+        }
+
+        {
+            long TODO_FILE_SIZE = 32;
+
+            msgnum = page->msg;
+
+            cp = mh_xstrdup(m_name(msgnum));
+            if ((pf = fopen (cp, "r")) == NULL)
+                adios (cp, "unable to scan");
+	    switch (incerr = scan (pf, msgnum, 0, nfs, width, 0,
+			      page->unseen, NULL, TODO_FILE_SIZE, noisy, &scanl)) {
+	    case SCNEOF:
+		printf ("%*d  empty\n", DMAXFOLDER, msgnum);
+		break;
+
+	    case SCNFAT:
+		trnflag = 0;
+		noisy = true;
+		/* advise (cp, "unable to read"); already advised */
+		break;
+
+	    case SCNERR:
+	    case SCNNUM:
+		break;
+
+	    case SCNMSG:
+	    default:
+		if (aud)
+		    fputs (charstring_buffer (scanl), aud);
+		if (noisy)
+		    fflush (stdout);
+		break;
+	    }
+
+	    if (scanl)
+		charstring_clear (scanl);
+
+            if (ferror(pf) || fclose (pf)) {
+                perror("TODO error during scan... do we really care?");
+            }
+            free (cp);
+
+	    scan_finished();
+	}
+
+	charstring_free (scanl);
+	scanl = NULL;
+    }
 
     scan_finished ();
 
+    if (inc_type != INC_MANAGED_FOLDER) {
     if (incerr < 0) {		/* error */
 	if (locked) {
             GETGROUPPRIVS();      /* Be sure we can unlock mail file */
@@ -787,6 +910,7 @@ main (int argc, char **argv)
 	}
 	die("failed");
     }
+    }
 
     if (aud)
 	fclose (aud);
@@ -794,10 +918,13 @@ main (int argc, char **argv)
     if (noisy)
 	fflush (stdout);
 
+    } /* loop for INC_MANAGED_FOLDER only */
+
     if (inc_type == INC_FILE && Maildir == NULL) {
         /* Mail from a spool file;  truncate it. */
 
 	if (trnflag) {
+            struct stat st;
 	    if (stat (newmail, &st) != NOTOK && s1.st_mtime != st.st_mtime)
 		inform("new messages have arrived!\007");
 	    else {
@@ -813,6 +940,7 @@ main (int argc, char **argv)
 	}
     }
 
+    if (inc_type != INC_MANAGED_FOLDER) {
     if (msgnum == hghnum) {
 	inform("no messages incorporated, continuing...");
     } else {
@@ -859,6 +987,7 @@ main (int argc, char **argv)
 	seq_setunseen(mp2, 0);	/* Set the Unseen-Sequence */
 	seq_save(mp2);		/* Save the sequence file */
 	folder_free(mp2);
+    }
     }
 
 skip:

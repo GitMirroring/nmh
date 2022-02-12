@@ -4,4 +4,4 @@
  * COPYRIGHT file in the root directory of the nmh distribution for
  * complete copyright information. */
 
-int client(char *, char *, char *, int, int);
+int client(char const *, char const *, char *, int, int);

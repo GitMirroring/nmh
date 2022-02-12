@@ -25,6 +25,7 @@
    gstate:  opaque parse state
    bufsz:  maximum number of characters to load into buf
    iob:  input file stream
+   fd:  input file descriptor used if iob is NULL (TODO not sure why i still need iob but i do)
 
    Outputs
    =======
@@ -238,6 +239,9 @@ struct m_getfld_state {
      * initialisation due to historic interface so it keeps getting
      * updated, presumably to the same value. */
     FILE *iob;
+    // TODO Get rid of iob.  Maybe it once made sense, but we have all our own
+    //  buffer management anyway!  Double-buffering doesn't buy us anything.
+    int fd;
 
     /* Holds content of iob. */
     char msg_buf[2 * MSG_INPUT_SIZE + MAX_DELIMITER_SIZE];
@@ -311,7 +315,8 @@ struct m_getfld_state {
     int state;
 };
 
-m_getfld_state_t m_getfld_state_init(FILE *iob)
+static m_getfld_state_t
+m_getfld_state_new(FILE *const iob, int const fd)
 {
     m_getfld_state_t s;
 
@@ -320,6 +325,7 @@ m_getfld_state_t m_getfld_state_init(FILE *iob)
     s->bytes_read = s->total_bytes_read = 0;
     s->last_caller_pos = s->last_internal_pos = 0;
     s->iob = iob;
+    s->fd = fd;
     s->pat_map = NULL;
     s->msg_style = MS_DEFAULT;
     s->msg_delim = "";
@@ -329,6 +335,16 @@ m_getfld_state_t m_getfld_state_init(FILE *iob)
     s->track_filepos = 0;
 
     return s;
+}
+
+m_getfld_state_t m_getfld_state_init(FILE *iob)
+{
+    return m_getfld_state_new(iob, -1);
+}
+
+m_getfld_state_t m_getfld_state_from_fd(int const fd)
+{
+    return m_getfld_state_new(NULL, fd);
 }
 
 /* scan() needs to force an initial state of FLD for each message. */
@@ -376,6 +392,32 @@ m_getfld_state_destroy (m_getfld_state_t *gstate)
 	free (s);
 	*gstate = 0;
     }
+}
+
+// TODO transition functions while this is hacked for both stdio and direct
+// XXX This was using fread(3) but neither ferror(3) nor feof(3).
+// TODO Switch completely to read(2) and check errors.
+static size_t
+m_read_ignoring_errors(int const fd, FILE *const iob, void *buf, size_t amount)
+{
+    if (iob != NULL)
+	return fread(buf, 1, amount, iob);
+    ssize_t const result = read(fd, buf, amount);
+    return result < 0 ? 0 : result;
+}
+static off_t
+m_seek(int const fd, FILE *const iob, off_t offset)
+{
+    if (iob == NULL)
+	return lseek (fd, offset, SEEK_SET);
+    return fseeko(iob, offset, SEEK_SET);
+}
+static off_t
+m_tell(int const fd, FILE *const iob)
+{
+    if (iob == NULL)
+	return lseek (fd, 0, SEEK_CUR);
+    return ftello(iob);
 }
 
 /*
@@ -431,7 +473,7 @@ enter_getfld (m_getfld_state_t *gstate, FILE *iob)
     if (!s->track_filepos)
         return;
 
-    if ((pos = ftello(iob)) == -1)
+    if ((pos = m_tell(s->fd, iob)) == -1)
         adios("getfld's iob", "failed to get offset on entry");
     if (pos == 0 && s->last_internal_pos == 0)
         return;
@@ -467,17 +509,17 @@ enter_getfld (m_getfld_state_t *gstate, FILE *iob)
             /* This seek skips past an integral number of
                chunks of size MSG_INPUT_SIZE. */
             off = pos / MSG_INPUT_SIZE * MSG_INPUT_SIZE;
-            if (fseeko(iob, off, SEEK_SET) == -1)
+            if (m_seek(s->fd, iob, off) == -1)
                 adios("getfld's iob", "failed to set offset to skip: "
                     "%" PRIdMAX, (intmax_t)off);
-            num_read = fread (s->msg_buf, 1, MSG_INPUT_SIZE, iob);
+            num_read = m_read_ignoring_errors (s->fd, iob, s->msg_buf, MSG_INPUT_SIZE);
             s->readpos = s->msg_buf  +  pos % MSG_INPUT_SIZE;
             s->end = s->msg_buf + num_read;
             s->total_bytes_read = pos;
         }
     }
 
-    if (fseeko(iob, pos, SEEK_SET) == -1)
+    if (m_seek(s->fd, iob, pos) == -1)
         adios("getfld's iob", "failed to set offset on entry: %" PRIdMAX,
             (intmax_t)pos);
 }
@@ -489,11 +531,11 @@ leave_getfld (m_getfld_state_t s)
 
     if (s->track_filepos) {
 	/* Save the internal file position that we use for the input buffer. */
-        if ((s->last_internal_pos = ftello(s->iob)) == -1)
+        if ((s->last_internal_pos = m_tell(s->fd, s->iob)) == -1)
             adios("getfld's iob", "failed to get offset before seek");
 
 	/* Set file stream position so that callers can use ftell(). */
-        if (fseeko(s->iob, s->total_bytes_read, SEEK_SET) == -1)
+        if (m_seek(s->fd, s->iob, s->total_bytes_read) == -1)
             adios("getfld's iob", "failed to set offset: %" PRIdMAX,
                 (intmax_t)s->total_bytes_read);
 
@@ -520,7 +562,7 @@ read_more (m_getfld_state_t s)
     }
 
     s->readpos = s->msg_buf + retain;
-    num_read = fread (s->readpos, 1, MSG_INPUT_SIZE, s->iob);
+    num_read = m_read_ignoring_errors (s->fd, s->iob, s->readpos, MSG_INPUT_SIZE);
     s->end = s->readpos + num_read;
 
     return num_read;

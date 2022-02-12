@@ -25,6 +25,7 @@
 #include "sbr/utils.h"
 #include "sbr/m_maildir.h"
 #include "sbr/globals.h"
+#include "h/managed_folders.h"
 
 #define RMM_SWITCHES \
     X("unlink", 0, UNLINKSW) \
@@ -108,6 +109,23 @@ main (int argc, char **argv)
 	app_msgarg(&msgs, "cur");
     if (!folder)
 	folder = getfolder (1);
+
+    mh_managed_folders *mmfs;
+    if (!mh_managed_folders_open(&mmfs))
+        die("%s", mh_managed_folders_get_err_string(mmfs));
+    mh_managed_folder *const mmf = mh_managed_folder_lookup(mmfs, folder, strlen(folder));
+    if (mmf != NULL) {
+        if (!unlink_msgs)
+            die("%s", "managed folder only implemented for -unlink currently");
+        if (rmmproc != NULL)
+            die("%s", "managed folder only implemented without rmmproc currently");
+        mh_folder_manager_client *const mfmc = mh_folder_manager_connect(mmf);
+        if (!mh_folder_manager_rmm(mfmc, folder, msgs))
+            die("%s", mh_managed_folders_get_err_string(mmfs));
+        done (0);
+        return 1;
+    }
+
     maildir = m_maildir (folder);
 
     if (chdir (maildir) == NOTOK)

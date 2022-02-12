@@ -1,0 +1,12 @@
+[package]
+name = "nmhimapstore"
+# TODO derive from nmh version
+version = "0.0.0"
+edition = "2018"
+
+[dependencies]
+libc = "0.2"
+log = "0.4"
+# nmh
+nmh = { path = "../../sbr/rust" }
+nmhimaptypes = { path = "../types" }
