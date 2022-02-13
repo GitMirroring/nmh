@@ -261,6 +261,73 @@ LMDB is a simple and fast embedded memory-mapped database library with ACID
 semantics, and seems like a reasonable choice.  It might be worth trying out
 some alternatives, but this is a fine place to start.
 
+We have two tables in the LMDB environment:
+- msg2uid
+- uid2msg
+
+*** Message incorporation
+
+nmh will not see new mail until incorporated, which works as follows:
+
+1. =LIST= all mailboxes under configured =mailbox-root=
+2. Do the following for mailboxes according to =mailbox-exclude= and =mailbox-include= rules
+3. Identify all UIDs in mailbox with =SEARCH=
+4. For each UID in mailbox:
+4a. Skip if UID present in =uid2msg= table.
+4b. Allocate next message number from =msg2uid= table.
+4c. Fetch full metssage body into the corresponding message file.
+4d. Commit =uid2msg= and =msg2uid= mappings.
+5. For each UID present in =uid2msg= table but not in mailbox:
+5a. Commit removal of =uid2msg= and =msg2uid= mappings.
+5b. Remove corresponding message file.
+
+Since the server is the source of truth, we are crash-safe.  Crashes after
+each step:
+
+1 - 4b. Next inc starts over
+4c. Next inc clobbers stale message file
+4d. Message is fully incorporated; we just pick up at the next message.
+5a. Next inc clobbers stale message file
+
+*** Message filing
+
+Refiling is only partially implemented right now:  messages may be refiled
+between folders mapped from the same IMAP server.  That's it.  And even that
+is done by copying, even though some servers support the MOVE extension.
+
+As my inbox is getting rather cluttered, implementing MOVE is very high on my
+todo list.
+
+Plans:
+
+**** refile between folder managers
+
+Not clear how this ought to work.  Very low on my priority list.  For now,
+refile into a temporary unmanaged folder first and then into the other
+managed folder.
+
+**** refile between managed and unmanaged folders
+
+This is a traditional refile with a server store with extra steps.
+
+Refile from unmanaged to managed folder:
+1. STORE message in target mailbox
+2. =rename(2)= the message file into the target folder
+3. Commit =uid2msg= and =msg2uid= mappings.
+
+Crash after:
+1. Next inc fetches the refiled message as new
+2. Next inc fetches the refiled message as new, clobbering stale message file
+
+Refile from managed to unmanaged folder:
+1. Delete message from mailbox
+2. Commit removal of =uid2msg= and =msg2uid= mappings.
+3. =rename(2)= the message file into the target folder
+
+Crash after:
+1. Next inc deletes message locally
+2. Next time inc fetches a message clobbers stale message file
+
 *** mhimap - a new nmh command for manipulating the imap-folder-manager
 
 Currently, the only facilities this offers are for the tests.  They are:
