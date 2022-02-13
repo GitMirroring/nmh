@@ -1287,12 +1287,9 @@ mh_managed_folder_read (char *in_name, int lockflag)
 
 #define DISABLED die("folder manager support disabled")
 
-bool
-mh_folder_manager_connect(
-    mh_folder_manager_client **const result,
-    mh_managed_folder *const mmf)
+mh_folder_manager_client *
+mh_folder_manager_connect(mh_managed_folder *mmf)
 {
-    NMH_UNUSED(result);
     NMH_UNUSED(mmf);
     DISABLED;
 }
