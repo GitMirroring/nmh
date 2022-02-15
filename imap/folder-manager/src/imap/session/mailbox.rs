@@ -11,7 +11,7 @@ use nmhimaptypes::{uid, Uid, UidValidity};
 use crate::error::RecoverMapper;
 use crate::imap;
 use imap::protocol::{Response, ResponseCode, ServerData, Status};
-use imap::{mailbox, Flag, Mailbox};
+use imap::{mailbox, Capability, Flag, Mailbox};
 
 pub type Error = crate::error::RecoverableError<Session, nmh::Error>;
 
@@ -69,6 +69,10 @@ impl Session {
         })
     }
 
+    pub fn has_capability(&self, capability: Capability) -> bool {
+        self.session.has_capability(capability)
+    }
+
     /// Return the set of all UIDs in the mailbox.
     pub fn search_all(self) -> Result<(uid::Set, Self)> {
         search(self, "ALL")
@@ -95,7 +99,7 @@ impl Session {
     // <= 1 OK [COPYUID 1613513882 3 2] UID COPY completed
     /// Copy the message in this mailbox identified by `uid` to the mailbox named `dst_mailbox`.
     /// Return the new message's UID and the destination mailbox's UIDVALIDITY, which may have changed.
-    pub fn copy(
+    pub fn copy_message(
         mut self,
         uid: Uid,
         dst_mailbox: &mailbox::Name,
@@ -115,6 +119,46 @@ impl Session {
                 ignored => {
                     trace!("ignoring {:?}", ignored);
                 }
+            }
+        }
+    }
+
+    // => UID MOVE 2:4 dest
+    // <= 1 OK [COPYUID 1613513882 3 2] UID COPY completed
+    /// Move the message in this mailbox identified by `uid` to the mailbox named `dst_mailbox`.
+    /// Return the new message's UID and the destination mailbox's UIDVALIDITY, which may have changed.
+    pub fn move_message(
+        mut self,
+        uid: Uid,
+        dst_mailbox: &mailbox::Name,
+    ) -> Result<((UidValidity, Uid), Self)> {
+        assert!(
+            self.session.has_capability(Capability::Move),
+            "you need to check for MOVE capability"
+        );
+        self.session
+            .write_and_flush(&format!("1 UID MOVE {} {}\r\n", uid, dst_mailbox))?;
+        let (mut copy_uid, mut dst_uidvalidity) = (None, None);
+        loop {
+            match self.session.read_response()? {
+                // TODO Bail out (unrecoverable) if UIDVALIDITY changed; tell user to fix with inc.
+                Response::UntaggedStatus(Status::Ok(ResponseCode::CopyUid(uidvalidity, uid))) => {
+                    // Cyrus and Dovecot put COPYUID here.
+                    copy_uid = Some(uid);
+                    dst_uidvalidity = Some(uidvalidity);
+                }
+                Response::TaggedStatus(_, Status::Ok(code)) => match (copy_uid, dst_uidvalidity) {
+                    (Some(uid), Some(uidvalidity)) => break Ok(((uidvalidity, uid), self)),
+                    _ => match code {
+                        ResponseCode::CopyUid(uidvalidity, uid) => {
+                            // Gmail puts COPYUID here.
+                            break Ok(((uidvalidity, uid), self));
+                        }
+                        _ => todo!("where's COPYUID response?"),
+                    },
+                },
+                Response::TaggedStatus(_, _) => todo!("non-OK status"),
+                ignored => trace!("ignoring {:?}", ignored),
             }
         }
     }
@@ -208,7 +252,7 @@ fn search(mut mailbox_session: Session, search: &str) -> Result<(uid::Set, Sessi
         .session
         .write_and_flush(&format!(
             "1 UID SEARCH{} {}\r\n",
-            if mailbox_session.session.esearch {
+            if mailbox_session.session.has_capability(Capability::ESearch) {
                 " RETURN ()"
             } else {
                 ""

@@ -8,10 +8,10 @@ use nmh::{netsec, Error, Netsec};
 
 use crate::cf;
 use crate::imap::protocol::{
-    read_greeting, read_response, Capabilities, Capability, Greeting, ReadResult, Response,
-    ResponseCode, ServerData, Status,
+    read_greeting, read_response, Capabilities, Greeting, ReadResult, Response, ResponseCode,
+    ServerData, Status,
 };
-use crate::imap::Session;
+use crate::imap::{Capability, Session};
 
 type Result<T> = std::result::Result<T, Error>;
 

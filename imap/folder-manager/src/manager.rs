@@ -22,7 +22,7 @@ use nmhimapstore::{
 use nmhimaptypes::{Uid, UidValidity};
 
 use crate::imap;
-use imap::{mailbox, Flag, Session};
+use imap::{mailbox, Capability, Flag, Session};
 
 mod command;
 mod mapper;
@@ -332,6 +332,102 @@ impl Manager {
         Ok(self)
     }
 
+    fn move_message(
+        mut self,
+        src_folder: &folder::Name,
+        src: message::Number,
+        dst_folder: &folder::Name,
+    ) -> Result<Self, Error> {
+        // MOVE
+        let (state, mparts) = self.destruct();
+        let src_mailbox_name: mailbox::Name = mparts.fmm.folder_name_to_mailbox(src_folder)?;
+        let (src_selected, mparts): (mailbox::Selected, ManagerParts) = match state {
+            State::Authenticated(session) => {
+                recover_authenticated!(mparts, session.select(&src_mailbox_name))
+            }
+            State::Selected(selected_name, selected) => {
+                if selected_name == src_mailbox_name {
+                    (selected, mparts)
+                } else {
+                    match selected.mailbox_session.close() {
+                        Err(e) => return Err(Error::unrecoverable(nmh::Error::wrap(e))),
+                        Ok(session) => {
+                            recover_authenticated!(mparts, session.select(&src_mailbox_name))
+                        }
+                    }
+                }
+            }
+        };
+
+        let src_uidvalidity = src_selected.uid_validity;
+        let src_store: FolderStore = store::open(&mparts.fpm, src_folder, src_uidvalidity)?;
+        let txn: ReadOnlyTransaction = src_store.read_transaction()?;
+        let src_uid: Uid = match txn.lookup_uid(src)? {
+            None => {
+                return Err(Error::recoverable(
+                    nmh::Error::new(format!("message {} doesn't exist", src)),
+                    mparts.selected(src_mailbox_name, src_selected),
+                ));
+            }
+            Some(v) => v,
+        };
+        let src_store = txn.close();
+
+        // 1. MOVE
+        let dst_mailbox_name: mailbox::Name = mparts.fmm.folder_name_to_mailbox(dst_folder)?;
+        let (src_mailbox_session, src_selected_parts) = SelectedParts::destruct(src_selected);
+        let ((dst_uidvalidity, dst_uid), src_mailbox_name, src_selected, mparts) = recover_selected!(
+            mparts,
+            src_mailbox_name,
+            src_selected_parts,
+            src_mailbox_session.move_message(src_uid, &dst_mailbox_name)
+        );
+        self = mparts.selected(src_mailbox_name, src_selected);
+
+        // 2. Find latest msgnum from target folder msg2uid table
+        // TODO check UIDVALIDITY later when we get it
+        // TODO move to FolderStore
+        let dst_store: FolderStore = store::open(&self.fpm, dst_folder, dst_uidvalidity)?;
+        let mut dst_txn: WriteTransaction = dst_store.write_transaction()?;
+        // TODO don't want highest UID; worth having msgnum-only form?
+        let dst_msgnum: message::Number = dst_txn
+            .highest()?
+            .map(|(_, mut msgnum)| {
+                msgnum.increment();
+                msgnum
+            })
+            .unwrap_or_else(message::Number::one);
+
+        // 3. Link msg file into target folder
+        // TODO std::fs::remove_file(dst_msg_path)
+        std::fs::hard_link(
+            self.fpm.msg_path(src_folder, src),
+            self.fpm.msg_path(dst_folder, dst_msgnum),
+        )
+        .unwrap();
+
+        // TODO check dst_store UIDVALIDITY against that returned by mailbox::Session::copy.
+
+        // 4. Update tables
+        // Tested by test-live:'mark unseen after refile'.
+        dst_txn.set_uid_msgnum(dst_uid, dst_msgnum)?;
+
+        dst_txn.commit()?;
+
+        // Delete from src folder.
+        let txn = src_store.read_transaction()?;
+        let uid: Uid = txn
+            .lookup_uid(src)?
+            .ok_or_else(|| {
+                todo!("recoverable error:  user-specified message does not exist");
+            })
+            .unwrap();
+        let src_store = txn.close();
+        src_store.delete_message(src, uid)?;
+
+        Ok(self)
+    }
+
     fn copy_message(
         mut self,
         src_folder: &folder::Name,
@@ -375,7 +471,7 @@ impl Manager {
             mparts,
             src_mailbox_name,
             src_selected_parts,
-            src_mailbox_session.copy(src_uid, &dst_mailbox_name)
+            src_mailbox_session.copy_message(src_uid, &dst_mailbox_name)
         );
         self = mparts.authenticated(
             // TODO need to CLOSE?
@@ -413,7 +509,6 @@ impl Manager {
         // Tested by test-live:'mark unseen after refile'.
         dst_txn.set_uid_msgnum(dst_uid, dst_msgnum)?;
 
-        // TODO make WriteTransaction & PendingDelete panic in Drop when not committed
         dst_txn.commit()?;
 
         Ok(self)
@@ -480,8 +575,18 @@ impl Manager {
     fn refile_move(self, command: nmf::command::RefileMove) -> Result<Self, Error> {
         // TODO message range parsing for refiling more than one message
         let msgnum: message::Number = command.msgs[0].parse()?;
-        self.copy_message(&command.src_folder, msgnum, &command.dst_folder)?
-            .delete_message(&command.src_folder, msgnum)
+        let move_capable = match &self.state {
+            State::Authenticated(session) => session.has_capability(Capability::Move),
+            State::Selected(_, selected) => {
+                selected.mailbox_session.has_capability(Capability::Move)
+            }
+        };
+        if move_capable {
+            self.move_message(&command.src_folder, msgnum, &command.dst_folder)
+        } else {
+            self.copy_message(&command.src_folder, msgnum, &command.dst_folder)?
+                .delete_message(&command.src_folder, msgnum)
+        }
     }
 
     fn update_draft(self, command: nmf::command::UpdateDraft) -> Result<Self, Error> {

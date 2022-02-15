@@ -8,6 +8,8 @@ use std::collections::BTreeSet;
 
 use nmhimaptypes::{uid, Uid, UidValidity};
 
+use crate::imap::Capability;
+
 /// A server greeting returned by [super::read_greeting].
 #[derive(Debug)]
 pub enum Greeting {
@@ -61,24 +63,6 @@ impl std::fmt::Debug for ServerData {
             ServerData::Search(set) => f.debug_tuple("Search").field(set).finish(),
         }
     }
-}
-
-/// A capability offered by a server.
-#[derive(Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
-pub enum Capability {
-    /// RFC 3501 - IMAP4rev1
-    Auth(nmh::netsec::sasl::Mechanism),
-    /// RFC 4731 - SEARCH results in sequence-set syntax
-    ESearch,
-    /// RFC 3501 - IMAP4rev1
-    IMAP4Rev1,
-    /// RFC 3501 - IMAP4rev1
-    StartTLS,
-    /// RFC 4959 - SASL Initial Client Response
-    SASLIR,
-    /// RFC 4315 - UIDPLUS
-    UIDPlus,
-    Unknown(String),
 }
 
 /// Part of a [crate::imap::FetchResult] operation.

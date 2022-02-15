@@ -74,7 +74,7 @@ mod capability {
         #[test]
         fn authenticate_dovecot() {
             assert_eq!(
-                "TaggedStatus(\"1\", Ok(Capability([ESearch, IMAP4Rev1, SASLIR, UIDPlus])))",
+                "TaggedStatus(\"1\", Ok(Capability([ESearch, IMAP4Rev1, Move, SASLIR, UIDPlus])))",
                 read_response_as_debug_string("1 OK [CAPABILITY IMAP4rev1 SASL-IR LOGIN-REFERRALS ID ENABLE IDLE SORT SORT=DISPLAY THREAD=REFERENCES THREAD=REFS THREAD=ORDEREDSUBJECT MULTIAPPEND URL-PARTIAL CATENATE UNSELECT CHILDREN NAMESPACE UIDPLUS LIST-EXTENDED I18NLEVEL=1 CONDSTORE QRESYNC ESEARCH ESORT SEARCHRES WITHIN CONTEXT=SEARCH LIST-STATUS BINARY MOVE SNIPPET=FUZZY PREVIEW=FUZZY STATUS=SIZE SAVEDATE LITERAL+ NOTIFY] Logged in")
             )
         }
@@ -82,7 +82,7 @@ mod capability {
         #[test]
         fn authenticate_cyrus() {
             assert_eq!(
-                "TaggedStatus(\"1\", Ok(Capability([ESearch, IMAP4Rev1, UIDPlus])))",
+                "TaggedStatus(\"1\", Ok(Capability([ESearch, IMAP4Rev1, Move, UIDPlus])))",
                 read_response_as_debug_string("1 OK [CAPABILITY IMAP4rev1 LITERAL+ ID ENABLE ACL RIGHTS=kxten QUOTA MAILBOX-REFERRALS NAMESPACE UIDPLUS NO_ATOMIC_RENAME UNSELECT CHILDREN MULTIAPPEND BINARY CATENATE CONDSTORE ESEARCH SEARCH=FUZZY SORT SORT=MODSEQ SORT=DISPLAY SORT=UID THREAD=ORDEREDSUBJECT THREAD=REFERENCES THREAD=REFS ANNOTATE-EXPERIMENT-1 METADATA LIST-EXTENDED LIST-STATUS LIST-MYRIGHTS LIST-METADATA WITHIN QRESYNC SCAN XLIST XMOVE MOVE SPECIAL-USE CREATE-SPECIAL-USE DIGEST=SHA1 X-REPLICATION STATUS=SIZE OBJECTID SAVEDATE X-CREATEDMODSEQ PREVIEW=FUZZY URLAUTH URLAUTH=BINARY LOGINDISABLED COMPRESS=DEFLATE X-QUOTA=STORAGE X-QUOTA=MESSAGE X-QUOTA=X-ANNOTATION-STORAGE X-QUOTA=X-NUM-FOLDERS IDLE] Success (no protection)")
             )
         }
@@ -90,7 +90,7 @@ mod capability {
         #[test]
         fn authenticate_gandi() {
             assert_eq!(
-                "TaggedStatus(\"1\", Ok(Capability([ESearch, IMAP4Rev1, SASLIR, UIDPlus])))",
+                "TaggedStatus(\"1\", Ok(Capability([ESearch, IMAP4Rev1, Move, SASLIR, UIDPlus])))",
                 read_response_as_debug_string("1 OK [CAPABILITY IMAP4rev1 SASL-IR LOGIN-REFERRALS ID ENABLE IDLE SORT SORT=DISPLAY THREAD=REFERENCES THREAD=REFS THREAD=ORDEREDSUBJECT MULTIAPPEND URL-PARTIAL CATENATE UNSELECT CHILDREN NAMESPACE UIDPLUS LIST-EXTENDED I18NLEVEL=1 CONDSTORE QRESYNC ESEARCH ESORT SEARCHRES WITHIN CONTEXT=SEARCH LIST-STATUS BINARY MOVE SNIPPET=FUZZY PREVIEW=FUZZY PREVIEW STATUS=SIZE SAVEDATE LITERAL+ NOTIFY QUOTA] Logged in")
             )
         }
@@ -106,7 +106,7 @@ mod capability {
         #[test]
         fn capability_authenticated_gmail() {
             assert_eq!(
-                "ServerData(Capability([ESearch, IMAP4Rev1, UIDPlus]))",
+                "ServerData(Capability([ESearch, IMAP4Rev1, Move, UIDPlus]))",
                 read_response_as_debug_string("* CAPABILITY IMAP4rev1 UNSELECT IDLE NAMESPACE QUOTA ID XLIST CHILDREN X-GM-EXT-1 UIDPLUS COMPRESS=DEFLATE ENABLE MOVE CONDSTORE ESEARCH UTF8=ACCEPT LIST-EXTENDED LIST-STATUS LITERAL- SPECIAL-USE APPENDLIMIT=35651584")
             )
         }

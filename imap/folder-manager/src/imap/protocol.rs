@@ -9,10 +9,10 @@ use log::{debug, trace, warn};
 use nmh::Error;
 use nmhimaptypes::{uid, Uid, UidValidity};
 
+use crate::imap::Capability;
+
 mod response;
-pub use response::{
-    Capabilities, Capability, Fetch, Greeting, Response, ResponseCode, ServerData, Status,
-};
+pub use response::{Capabilities, Fetch, Greeting, Response, ResponseCode, ServerData, Status};
 
 // greeting        = "*" SP ("OK" / "PREAUTH" / "BYE" SP resp-text) CRLF
 pub fn read_greeting(line: &mut str) -> Result<Greeting> {
@@ -845,6 +845,7 @@ fn read_capability(s: &str) -> Capability {
     match upper.as_str() {
         "ESEARCH" => Capability::ESearch,
         "IMAP4REV1" => Capability::IMAP4Rev1,
+        "MOVE" => Capability::Move,
         "SASL-IR" => Capability::SASLIR,
         "STARTTLS" => Capability::StartTLS,
         "UIDPLUS" => Capability::UIDPlus,

@@ -51,3 +51,23 @@ pub struct Mailbox {
     /// Whether [Session::select] and [mailbox::Session::select] will work with this mailbox.
     pub selectable: bool,
 }
+
+/// A capability offered by a server.
+#[derive(Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
+pub enum Capability {
+    /// RFC 3501 - IMAP4rev1
+    Auth(nmh::netsec::sasl::Mechanism),
+    /// RFC 4731 - SEARCH results in sequence-set syntax
+    ESearch,
+    /// RFC 3501 - IMAP4rev1
+    IMAP4Rev1,
+    /// RFC 6851 - MOVE
+    Move,
+    /// RFC 3501 - IMAP4rev1
+    StartTLS,
+    /// RFC 4959 - SASL Initial Client Response
+    SASLIR,
+    /// RFC 4315 - UIDPLUS
+    UIDPlus,
+    Unknown(String),
+}

@@ -11,10 +11,9 @@ use nmhimaptypes::{Uid, UidValidity};
 
 use crate::imap;
 use imap::protocol::{
-    read_response, ByteReader, Capabilities, Capability, ReadResult, Response, ResponseCode,
-    ServerData, Status,
+    read_response, ByteReader, Capabilities, ReadResult, Response, ResponseCode, ServerData, Status,
 };
-use imap::{Flag, Mailbox};
+use imap::{Capability, Flag, Mailbox};
 
 mod fetch;
 pub mod mailbox;
@@ -31,7 +30,7 @@ pub type Error = crate::error::RecoverableError<Session, nmh::Error>;
 pub struct Session {
     netsec: Netsec,
     buf: Vec<u8>,
-    esearch: bool,
+    capabilities: Capabilities,
 }
 
 impl Session {
@@ -45,9 +44,13 @@ impl Session {
             Ok(Self {
                 netsec,
                 buf: vec![0; 8192],
-                esearch: capabilities.has(Capability::ESearch),
+                capabilities,
             })
         }
+    }
+
+    pub fn has_capability(&self, capability: Capability) -> bool {
+        self.capabilities.has(capability)
     }
 
     /// Delete the named `mailbox`.
