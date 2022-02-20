@@ -339,10 +339,9 @@ rm -f "$actual"
 check_exit '-eq 0' "$MH_OBJ_DIR/target/debug/mhimap" imap check $imap_folder/drafts
 check_exit '-eq 0' "$MH_OBJ_DIR/target/debug/mhimap" imap check $imap_folder/sent
 
-# TODO what?!  this test started out as this and evolved into something else?
-start_test 'scan drafts finds no messages after send'
+start_test 'scan drafts after send moved message'
 
-# Check draft moved to FCC folder
+# Check draft 1 moved to FCC folder
 cat > "$expected" <<EOF
    2   To:$MH_IMAP_TEST_EMAIL_ADDRESS  testing imap 2<<body >>
 EOF
@@ -478,8 +477,7 @@ start_test 'refile'
 
 check_exit '-eq 0' refile -src +$imap_folder/drafts 2 +$imap_folder/sent
 
-# TODO what?!  this test started out as this and evolved into something else?
-start_test 'scan src folder after refile finds no messages'
+start_test 'scan src folder after refile finds refiled is gone'
 
 cat > "$expected" <<EOF
    1   To:$MH_IMAP_TEST_EMAIL_ADDRESS  testing imap 2<<body >>
