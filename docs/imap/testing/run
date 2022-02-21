@@ -158,8 +158,7 @@ for action in $actions; do
                 test/imap/test-mark
                 test/imap/test-message-specifications
                 test/imap/test-quirks-gmail
-                # TODO fix the bitrot
-                # test/imap/test-refile
+                test/imap/test-refile
                 test/imap/test-rmm
                 test/imap/test-scan
                 test/imap/test-search

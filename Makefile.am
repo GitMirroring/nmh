@@ -92,6 +92,7 @@ TESTS = \
     test/imap/test-mark \
     test/imap/test-message-specifications \
     test/imap/test-quirks-gmail \
+    test/imap/test-refile \
     test/imap/test-rmm \
     test/imap/test-scan \
     test/imap/test-search \

@@ -1,7 +1,5 @@
 #!/bin/sh
 
-# TODO this must have bitrotted to oblivion...
-
 testname=${0#$srcdir/}
 
 # setup copied from test-scan
@@ -117,7 +115,7 @@ start_test 'scan dst folder after refile finds refiled message'
 
 cat > "$expected" <<EOF
    1  10/24 me                 <<initial message in fold2 >>
-   2+ 10/24 me                 <<initial message in fold1 >>
+   2  10/24 me                 <<initial message in fold1 >>
 EOF
 scan -width 80 +imap/fold2 > "$actual"
 check "$actual" "$expected"
@@ -143,7 +141,7 @@ fi
 start_test 'scan dst folder after refile -link -file finds refiled message'
 
 cat > "$expected" <<EOF
-   1+ 10/24 me                 <<refile-link file >>
+   1  10/24 me                 <<refile-link file >>
 EOF
 scan -width 80 +imap/fold1 > "$actual"
 check "$actual" "$expected"
@@ -169,7 +167,7 @@ start_test 'scan dst folder after refile -file finds refiled message'
 
 cat > "$expected" <<EOF
    1  10/24 me                 <<initial message in fold3 >>
-   2+ 10/24 me                 <<refiled file >>
+   2  10/24 me                 <<refiled file >>
 EOF
 scan -width 80 +imap/fold3 > "$actual"
 check "$actual" "$expected"
