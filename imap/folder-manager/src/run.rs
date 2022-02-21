@@ -58,7 +58,7 @@ fn configure(
     let (stream, _sockaddr) = listener.accept().map_err(log_and_convert)?;
 
     // Now that we're listening, we have a place to send errors, so setup the stderr log.
-    logging::redirect_stderr_to(cf.db_path.join("stderr"))?;
+    crate::io::redirect_to(2, &cf.db_path.join("stderr"))?;
 
     let mail_path: &std::path::Path = profile.path()?;
     match make_manager(context, name, cf, init, mail_path) {

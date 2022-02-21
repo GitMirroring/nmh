@@ -5,7 +5,6 @@
 // complete copyright information.
 
 use std::io::Write as _;
-use std::os::unix::ffi::OsStrExt as _;
 
 // TODO make this a macro so we capture the line/file where this is called?
 /// Log at `level` parts of `s`.
@@ -44,38 +43,6 @@ pub fn error(mut e: &dyn std::error::Error) {
             break;
         }
     }
-}
-
-/// Redirect the standard error (file descriptor 2) to the file named `path`.
-pub fn redirect_stderr_to(path: std::path::PathBuf) -> Result<(), String> {
-    let fd = {
-        let cs = std::ffi::CString::new(path.as_os_str().as_bytes())
-            .expect("Path not to contain null byte");
-        let cp = cs.as_bytes_with_nul().as_ptr() as *const libc::c_char;
-        unsafe { libc::open(cp, libc::O_APPEND | libc::O_CREAT | libc::O_WRONLY, 0o600) }
-    };
-    if fd < 0 {
-        return Err(format!(
-            "open({}):  {}",
-            path.display(),
-            std::io::Error::last_os_error()
-        ));
-    }
-    if unsafe { libc::dup2(fd, 2) } < 0 {
-        return Err(format!(
-            "dup2({}, stderr):  {}",
-            path.display(),
-            std::io::Error::last_os_error()
-        ));
-    }
-    if unsafe { libc::close(fd) } < 0 {
-        return Err(format!(
-            "close({}):  {}",
-            path.display(),
-            std::io::Error::last_os_error()
-        ));
-    }
-    Ok(())
 }
 
 /// Install a [log::Log] implementation ([Logger]) based on the `mh-profile(5)` and which
