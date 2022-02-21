@@ -500,7 +500,8 @@ check_exit '-eq 0' "$MH_OBJ_DIR/target/debug/mhimap" imap check $imap_folder/sen
 ################################################################################
 start_test 'mark unseen after refile'
 
-# This tests the UID update in the local database.
+# This tests the UID update in the local database, including our assumptions
+# about how servers return the UID of the new message from both COPY and MOVE.
 
 check_exit '-eq 0' mark -add -seq unseen 2
 cat > "$expected" <<EOF
