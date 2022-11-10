@@ -30,12 +30,12 @@ static netsec_context *nsc = NULL;
  */
 
 static int command(const char *, ...) CHECK_PRINTF(1, 2);
-static int multiline(void);
+static int multiline(int);
 
 static int traverse(int (*)(void *, char *), void *closure,
     const char *, ...) CHECK_PRINTF(3, 4);
 static int vcommand(const char *, va_list) CHECK_PRINTF(1, 0);
-static int pop_getline (char *, int, netsec_context *);
+static int pop_getline (char *, int, netsec_context *, int);
 static int pop_sasl_callback(enum sasl_message_type, unsigned const char *,
 			     unsigned int, unsigned char **, unsigned int *,
 			     void *, char **);
@@ -60,7 +60,7 @@ check_mech(char *server_mechs, size_t server_mechs_size)
 	return NOTOK;
     }
 
-    while ((status = multiline()) != DONE) {
+    while ((status = multiline(TRUE)) != DONE) {
         if (status == NOTOK)
 	    return NOTOK;
 
@@ -143,11 +143,11 @@ parse_proxy(char *proxy, char *host)
     int plen = 1;
     unsigned char *cur, *pro;
     char *c;
-    
+
     /* skip any initial space */
     for (pro = (unsigned char *) proxy; isspace(*pro); pro++)
         continue;
-    
+
     /* calculate required size for argument array */
     for (cur = pro; *cur; cur++) {
         if (isspace(*cur) && cur[1] && !isspace(cur[1]))
@@ -186,7 +186,7 @@ pop_init (char *host, char *port, char *user, char *proxy, int snoop,
     char buffer[BUFSIZ];
     char *errstr;
 
-    nsc = netsec_init();  
+    nsc = netsec_init();
 
     if (user)
 	netsec_set_userid(nsc, user);
@@ -215,9 +215,9 @@ pop_init (char *host, char *port, char *user, char *proxy, int snoop,
        pid=fork();
        if (pid==0) {
 	   char **argv;
-	   
+
 	   /* in child */
-	   close(0);  
+	   close(0);
 	   close(1);
 	   dup2(outpipe[0],0);  /* connect read end of connection */
 	   dup2(inpipe[1], 1);  /* connect write end of connection */
@@ -285,8 +285,8 @@ pop_init (char *host, char *port, char *user, char *proxy, int snoop,
 	}
     }
 
-    switch (pop_getline (response, sizeof response, nsc)) {
-	case OK: 
+    switch (pop_getline (response, sizeof response, nsc, TRUE)) {
+	case OK:
 	    if (poprint)
 		fprintf (stderr, "<--- %s\n", response);
 	    if (*response == '+') {
@@ -326,8 +326,8 @@ pop_init (char *host, char *port, char *user, char *proxy, int snoop,
 	    strncpy (response, buffer, sizeof(response));
 	    /* FALLTHRU */
 
-	case NOTOK: 
-	case DONE: 
+	case NOTOK:
+	case DONE:
 	    if (poprint) {
 		fputs(response, stderr);
                 putc('\n', stderr);
@@ -385,7 +385,7 @@ pop_sasl_callback(enum sasl_message_type mtype, unsigned const char *indata,
 		    return NOTOK;
 		if (netsec_flush(nsc, errstr) != OK)
 		    return NOTOK;
-		line = netsec_readline(nsc, &len, errstr);
+		line = netsec_readline(nsc, &len, errstr, 1);
 		if (! line)
 		    return NOTOK;
 		/*
@@ -436,7 +436,7 @@ pop_sasl_callback(enum sasl_message_type mtype, unsigned const char *indata,
     case NETSEC_SASL_READ:
 	netsec_set_snoop_callback(nsc, netsec_b64_snoop_decoder, &snoopoffset);
 	snoopoffset = 2;
-	line = netsec_readline(nsc, &len, errstr);
+	line = netsec_readline(nsc, &len, errstr, 1);
 	netsec_set_snoop_callback(nsc, NULL, NULL);
 
 	if (line == NULL)
@@ -504,7 +504,7 @@ pop_sasl_callback(enum sasl_message_type mtype, unsigned const char *indata,
      */
 
     case NETSEC_SASL_FINISH:
-	line = netsec_readline(nsc, &len, errstr);
+	line = netsec_readline(nsc, &len, errstr, 1);
 	if (line == NULL)
 	    return NOTOK;
 
@@ -565,6 +565,7 @@ static int
 traverse (int (*action)(void *, char *), void *closure, const char *fmt, ...)
 {
     int result, snoopstate;
+    int seenhdr = FALSE;
     va_list ap;
     char buffer[sizeof(response)];
 
@@ -580,7 +581,7 @@ traverse (int (*action)(void *, char *), void *closure, const char *fmt, ...)
 	netsec_set_snoop(nsc, 0);
 
     for (;;) {
-        result = multiline();
+        result = multiline(seenhdr ? FALSE : TRUE);
         if (result == OK) {
             result = (*action)(closure, response);
             if (result == OK)
@@ -667,14 +668,14 @@ vcommand (const char *fmt, va_list ap)
 	return NOTOK;
     }
 
-    switch (pop_getline (response, sizeof response, nsc)) {
-	case OK: 
+    switch (pop_getline (response, sizeof response, nsc, TRUE)) {
+	case OK:
 	    if (poprint)
 		fprintf (stderr, "<--- %s\n", response);
 	    return *response == '+' ? OK : NOTOK;
 
-	case NOTOK: 
-	case DONE: 
+	case NOTOK:
+	case DONE:
 	    if (poprint) {
 		fputs(response, stderr);
                 putc('\n', stderr);
@@ -687,11 +688,11 @@ vcommand (const char *fmt, va_list ap)
 
 
 static int
-multiline (void)
+multiline (int strict)
 {
     char buffer[BUFSIZ + LEN(TRM)];
 
-    if (pop_getline (buffer, sizeof buffer, nsc) != OK)
+    if (pop_getline (buffer, sizeof buffer, nsc, strict) != OK)
 	return NOTOK;
     if (has_prefix(buffer, TRM)) {
 	if (buffer[LEN(TRM)] == 0)
@@ -709,7 +710,7 @@ multiline (void)
  */
 
 static int
-pop_getline (char *s, int n, netsec_context *ns)
+pop_getline (char *s, int n, netsec_context *ns, int strict)
 {
     /* int c = -2; */
     char *p;
@@ -717,7 +718,7 @@ pop_getline (char *s, int n, netsec_context *ns)
     /* int rc; */
     char *errstr;
 
-    p = netsec_readline(ns, &len, &errstr);
+    p = netsec_readline(ns, &len, &errstr, strict);
 
     if (p == NULL) {
 	strncpy(response, errstr, sizeof(response));
@@ -741,6 +742,6 @@ pop_getline (char *s, int n, netsec_context *ns)
 
     memcpy(s, p, destlen);
     s[destlen] = '\0';
-    
+
     return OK;
 }

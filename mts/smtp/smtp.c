@@ -171,10 +171,10 @@ smtp_init (char *client, char *server, char *port, int watch, int verbose,
     result = smhear ();
 
     switch (result) {
-	case 220: 
+	case 220:
 	    break;
 
-	default: 
+	default:
 	    sm_end (NOTOK);
 	    return RP_RPLY;
     }
@@ -316,14 +316,14 @@ sendmail_init (char *client, int watch, int verbose, int debug, int sasl,
 
     sm_child = fork();
     switch (sm_child) {
-	case NOTOK: 
+	case NOTOK:
 	    close (pdo[0]);
 	    close (pdo[1]);
 	    close (pdi[0]);
 	    close (pdi[1]);
 	    return sm_ierror ("unable to fork");
 
-	case OK: 
+	case OK:
 	    if (pdo[0] != fileno (stdin))
 		dup2 (pdo[0], fileno (stdin));
 	    if (pdi[1] != fileno (stdout))
@@ -348,7 +348,7 @@ sendmail_init (char *client, int watch, int verbose, int debug, int sasl,
 	    perror (sendmail);
 	    _exit(1);		/* NOTREACHED */
 
-	default: 
+	default:
 	    SIGNAL (SIGPIPE, SIG_IGN);
 
 	    close (pdi[1]);
@@ -358,10 +358,10 @@ sendmail_init (char *client, int watch, int verbose, int debug, int sasl,
 	    netsec_set_timeout(nsc, SM_OPEN);
 	    result = smhear ();
 	    switch (result) {
-		case 220: 
+		case 220:
 		    break;
 
-		default: 
+		default:
 		    sm_end (NOTOK);
 		    return RP_RPLY;
 	    }
@@ -461,16 +461,16 @@ sm_winit (char *from, int smtputf8, int eightbit)
     }
 
     switch (smtalk (SM_MAIL, "MAIL FROM:<%s>%s", from, mail_parameters)) {
-	case 250: 
+	case 250:
 	    sm_addrs = 0;
 	    return RP_OK;
 
-	case 500: 
-	case 501: 
-	case 552: 
+	case 500:
+	case 501:
+	case 552:
 	    return RP_PARM;
 
-	default: 
+	default:
 	    return RP_RPLY;
     }
 }
@@ -482,28 +482,28 @@ sm_wadr (char *mbox, char *host, char *path)
     switch (smtalk (SM_RCPT, host && *host ? "RCPT TO:<%s%s@%s>"
 					   : "RCPT TO:<%s%s>",
 			     FENDNULL(path), mbox, host)) {
-	case 250: 
-	case 251: 
+	case 250:
+	case 251:
 	    sm_addrs++;
 	    return RP_OK;
 
-	case 451: 
-	case 421: 
-	case 450: 
-	case 452: 
+	case 451:
+	case 421:
+	case 450:
+	case 452:
 	    return RP_NO;
 
-	case 500: 
-	case 501: 
+	case 500:
+	case 501:
 	    return RP_PARM;
 
-	case 550: 
-	case 551: 
-	case 552: 
-	case 553: 
+	case 550:
+	case 551:
+	case 552:
+	case 553:
 	    return RP_USER;
 
-	default: 
+	default:
 	    return RP_RPLY;
     }
 }
@@ -513,21 +513,21 @@ int
 sm_waend (void)
 {
     switch (smtalk (SM_DATA, "DATA")) {
-	case 354: 
+	case 354:
 	    sm_nl = true;
 	    return RP_OK;
 
-	case 451: 
-	case 421: 
+	case 451:
+	case 421:
 	    return RP_NO;
 
-	case 500: 
-	case 501: 
-	case 503: 
-	case 554: 
+	case 500:
+	case 501:
+	case 503:
+	case 554:
 	    return RP_NDEL;
 
-	default: 
+	default:
 	    return RP_RPLY;
     }
 }
@@ -576,17 +576,17 @@ sm_wtend (void)
     }
 
     switch (smtalk (SM_DOT + 3 * sm_addrs, ".")) {
-	case 250: 
-	case 251: 
+	case 250:
+	case 251:
 	    return RP_OK;
 
-	case 451: 
-	case 452: 
-	default: 
+	case 451:
+	case 452:
+	default:
 	    return RP_NO;
 
-	case 552: 
-	case 554: 
+	case 552:
+	case 554:
 	    return RP_NDEL;
     }
 }
@@ -600,11 +600,11 @@ sm_end (int type)
 
     if (sm_mts == MTS_SENDMAIL_SMTP) {
 	switch (sm_child) {
-	    case NOTOK: 
-	    case OK: 
+	    case NOTOK:
+	    case OK:
 		return RP_OK;
 
-	    default: 
+	    default:
 		break;
 	}
     }
@@ -613,16 +613,16 @@ sm_end (int type)
 	return RP_OK;
 
     switch (type) {
-	case OK: 
+	case OK:
 	    smtalk (SM_QUIT, "QUIT");
 	    break;
 
-	case NOTOK: 
+	case NOTOK:
 	    sm_note.code = sm_reply.code;
 	    sm_note.length = sm_reply.length;
 	    memcpy (sm_note.text, sm_reply.text, sm_reply.length + 1);
 	    /* FALLTHRU */
-	case DONE: 
+	case DONE:
 	    if (smtalk (SM_RSET, "RSET") == 250 && type == DONE)
 		return RP_OK;
 	    if (sm_mts == MTS_SMTP)
@@ -749,7 +749,7 @@ sm_wstream (char *buffer, int len)
 
     for (bp = buffer; bp && len > 0; bp++, len--) {
 	switch (*bp) {
-	    case '\n': 
+	    case '\n':
 		sm_nl = true;
 		if (netsec_write(nsc, "\r", 1, &errstr) != OK) {
 		    sm_nerror(errstr);
@@ -757,7 +757,7 @@ sm_wstream (char *buffer, int len)
 		}
 		break;
 
-	    case '.': 
+	    case '.':
 		if (sm_nl)
 		    if (netsec_write(nsc, ".", 1, &errstr) != OK) {
 		    sm_nerror(errstr);
@@ -765,7 +765,7 @@ sm_wstream (char *buffer, int len)
 		}
 		/* FALLTHRU */
 
-	    default: 
+	    default:
 		sm_nl = false;
 	}
 	if (netsec_write(nsc, bp, 1, &errstr) != OK) {
@@ -817,7 +817,7 @@ again: ;
     rc = sizeof(sm_reply.text) - 1;
 
     for (more = false; (buffer = netsec_readline(nsc, &buflen,
-						 &errstr)) != NULL ; ) {
+						 &errstr, TRUE)) != NULL ; ) {
 
 	if (doingEHLO
 	        && has_prefix(buffer, "250")
@@ -912,33 +912,33 @@ rp_string (int code)
 	    text = "MOK";
 	    break;
 
-	case RP_OK: 
+	case RP_OK:
 	    text = "OK";
 	    break;
 
-	case RP_RPLY: 
+	case RP_RPLY:
 	    text = "RPLY";
 	    break;
 
-	case RP_BHST: 
-	default: 
+	case RP_BHST:
+	default:
 	    text = "BHST";
 	    snprintf (buffer, sizeof(buffer), "[%s] %s", text, sm_reply.text);
 	    return buffer;
 
-	case RP_PARM: 
+	case RP_PARM:
 	    text = "PARM";
 	    break;
 
-	case RP_NO: 
+	case RP_NO:
 	    text = "NO";
 	    break;
 
-	case RP_USER: 
+	case RP_USER:
 	    text = "USER";
 	    break;
 
-	case RP_NDEL: 
+	case RP_NDEL:
 	    text = "NDEL";
 	    break;
     }
@@ -1035,7 +1035,7 @@ sm_sasl_callback(enum sasl_message_type mtype, unsigned const char *indata,
 
 	netsec_set_snoop_callback(nsc, netsec_b64_snoop_decoder, &snoopoffset);
 	snoopoffset = 4;
-	line = netsec_readline(nsc, &len, errstr);
+	line = netsec_readline(nsc, &len, errstr, TRUE);
 	netsec_set_snoop_callback(nsc, NULL, NULL);
 
 	if (line == NULL)
@@ -1093,7 +1093,7 @@ sm_sasl_callback(enum sasl_message_type mtype, unsigned const char *indata,
 	/*
 	 * Finish the protocol; we're looking for a 235 message.
 	 */
-	line = netsec_readline(nsc, &len, errstr);
+	line = netsec_readline(nsc, &len, errstr, TRUE);
 	if (line == NULL)
 	    return NOTOK;
 

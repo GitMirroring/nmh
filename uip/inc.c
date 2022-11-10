@@ -123,6 +123,8 @@ DEFINE_SWITCH_ARRAY(INC, switches);
 #define INC_FILE  0
 #define INC_POP   1
 
+extern int addnl;
+
 static struct Maildir_entry *Maildir;
 static int num_maildir_entries;
 static bool snoop;
@@ -345,14 +347,14 @@ main (int argc, char **argv)
 	    case SNOOPSW:
 		snoop = true;
 		continue;
-	
+
 	    case SASLSW:
                 sasl = true;
 		continue;
 	    case NOSASLSW:
                 sasl = false;
 		continue;
-	
+
 	    case SASLMECHSW:
 		if (!(saslmech = *argp++) || *saslmech == '-')
 		    die("missing argument to %s", argp[-2]);
@@ -900,7 +902,11 @@ pop_action(void *closure, char *s)
     int n;
 
     pc = closure;
-    n = fprintf(pc->mailout, "%s\n", s);
+    if (addnl == TRUE) {
+	fprintf (pf, "%s\n", s);
+    } else {
+	fprintf (pf, "%s", s);
+    }
     if (n < 0)
         return NOTOK;
     pc->written += n; /* Count linefeed too. */

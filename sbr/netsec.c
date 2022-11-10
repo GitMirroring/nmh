@@ -50,6 +50,8 @@ static SSL_CTX *sslctx = NULL;		/* SSL Context */
 /* I'm going to hardcode this for now; maybe make it adjustable later? */
 #define NETSEC_BUFSIZE 65536
 
+int addnl;
+
 /*
  * Our context structure, which holds all of the relevant information
  * about a connection.
@@ -434,7 +436,7 @@ netsec_read(netsec_context *nsc, void *buffer, size_t size, char **errstr)
  */
 
 char *
-netsec_readline(netsec_context *nsc, size_t *len, char **errstr)
+netsec_readline(netsec_context *nsc, size_t *len, char **errstr, int strict)
 {
     unsigned char *ptr = nsc->ns_inptr;
     size_t count = 0, offset;
@@ -443,10 +445,12 @@ retry:
     /*
      * Search through our existing buffer for a LF
      */
+    addnl = FALSE;
 
-    while (count < nsc->ns_inbuflen) {
+    while (count < nsc->ns_inbuflen && count < BUFSIZ - 2) {
 	count++;
 	if (*ptr++ == '\n') {
+	    addnl = TRUE;
 	    char *sptr = (char *) nsc->ns_inptr;
 	    if (count > 1 && *(ptr - 2) == '\r')
 		ptr--;
@@ -478,16 +482,31 @@ retry:
     }
 
     /*
-     * Hm, we didn't find a \n.  If we've already searched half of the input
+     * Hm, we didn't find a \n.  Return the a half buffer if not strictly
+     * searching for \n.
+     * Otherwise, if we've already searched half of the input
      * buffer, return an error.
      */
 
-    if (count >= nsc->ns_inbufsize / 2) {
-	netsec_err(errstr, "Unable to find a line terminator after %zu bytes",
-		   count);
-	return NULL;
+    if (strict == TRUE) {
+      if (count > nsc->ns_inbufsize / 2) {
+        netsec_err(errstr,
+                   "Unable to find a line terminator after %zu bytes",
+                   count);
+        return NULL;
+      }
+    } else {
+      if (count) {
+        count = min(BUFSIZ / 2, count);
+        ptr = nsc->ns_inptr + count;
+        char *sptr = (char *) nsc->ns_inptr;
+        if (len)
+          *len = ptr - nsc->ns_inptr;
+        nsc->ns_inptr += count;
+        nsc->ns_inbuflen -= count;
+        return sptr;
+      }
     }
-
     /*
      * Okay, get some more network data.  This may move inptr, so regenerate
      * our ptr value;
@@ -1333,7 +1352,7 @@ netsec_negotiate_sasl(netsec_context *nsc, const char *mechlist, char **errstr)
      * If we're using TLS, do not negotiate a security layer
      */
 
-    secprops.max_ssf = 
+    secprops.max_ssf =
 #ifdef TLS_SUPPORT
 		nsc->tls_active ? 0 :
 #endif /* TLS_SUPPORT */

@@ -151,7 +151,7 @@ void netsec_set_timeout(netsec_context *ns_context, int timeout);
  */
 
 char *netsec_readline(netsec_context *ns_context, size_t *length,
-		      char **errstr);
+		      char **errstr, int strict);
 
 /*
  * Read bytes from the network.
