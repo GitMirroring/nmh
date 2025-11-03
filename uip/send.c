@@ -132,6 +132,7 @@ main (int argc, char **argv)
     char *cp, *dfolder = NULL, *maildir = NULL;
     char buf[BUFSIZ], **ap, **argp, **arguments, *program;
     char *msgs[MAXARGS], **vec;
+    int dontask = 0;
     const char *user = NULL, *saslmech = NULL;
     struct msgs *mp;
     struct stat st;
@@ -180,8 +181,8 @@ main (int argc, char **argv)
 		    print_version(invo_name);
 		    done (0);
 
-		case DRAFTSW: 
-		    msgs[msgp++] = draft;
+		case DRAFTSW:
+		    dontask=1;
 		    continue;
 
 		case DFOLDSW: 
@@ -322,6 +323,7 @@ main (int argc, char **argv)
 	    msgs[msgp++] = mh_xstrdup(m_draft(NULL, NULL, 1, &isdf));
 	    if (stat (msgs[0], &st) == -1)
 		adios (msgs[0], "unable to stat draft file");
+	    if(!dontask) {
 	    cp = concat ("Use \"", msgs[0], "\"? ", NULL);
 	    for (status = LISTDSW; status != YESW;) {
 		if (!(argp = read_switch_multiword (cp, anyl)))
@@ -338,6 +340,7 @@ main (int argc, char **argv)
 			inform("say what?");
 			break;
 		}
+	    }
 	    }
 	} else {
 	    for (msgnum = 0; msgnum < msgp; msgnum++)
@@ -437,7 +440,7 @@ go_to_it:
 		cpydata (in, out, altmsg, distfile);
 		close (in);
 		close (out);
-	    }	
+	    }
 	}
     } else {
 	distfile = NULL;
