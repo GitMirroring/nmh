@@ -611,6 +611,7 @@ m_getfld (m_getfld_state_t *gstate, char name[NAMESZ], char *buf, int *bufsz,
 		    return s->state = FILEEOF;
 		}
 		s->state = BODY;
+                s->bytes_read = 0;
 		goto body;
 	    }
 	    /*
